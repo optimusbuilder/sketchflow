@@ -3,7 +3,7 @@ import type { ShapeKind } from "../engine/types";
 
 const TOOLS = [
   { id: "select", label: "Select", key: "V" },
-  { id: "draw", label: "Draw", key: "D" },
+  { id: "draw", label: "Sketch", key: "D" },
   { id: "arrow", label: "Arrow", key: "A" },
 ] as const;
 
@@ -63,6 +63,8 @@ export default function Toolbar({
   const setFill = useStore((s) => s.setFill);
   const setTextStyle = useStore((s) => s.setTextStyle);
   const selectedId = useStore((s) => s.selectedId);
+  const selectedIds = useStore((s) => s.selectedIds);
+  const arrangeSelected = useStore((s) => s.arrangeSelected);
   const elements = useStore((s) => s.elements);
 
   const selected = elements.find((e) => e.id === selectedId);
@@ -122,6 +124,22 @@ export default function Toolbar({
           ))}
         </div>
       </section>
+
+      {selectedIds.length >= 2 && (
+        <section>
+          <div className="section-title">Arrange ({selectedIds.length})</div>
+          <div className="arrange">
+            <button onClick={() => arrangeSelected("left")} title="Align left">⇤</button>
+            <button onClick={() => arrangeSelected("center")} title="Align center">↔</button>
+            <button onClick={() => arrangeSelected("right")} title="Align right">⇥</button>
+            <button onClick={() => arrangeSelected("top")} title="Align top">⇡</button>
+            <button onClick={() => arrangeSelected("middle")} title="Align middle">↕</button>
+            <button onClick={() => arrangeSelected("bottom")} title="Align bottom">⇣</button>
+            <button onClick={() => arrangeSelected("distribute-x")} title="Distribute horizontally">⇄</button>
+            <button onClick={() => arrangeSelected("distribute-y")} title="Distribute vertically">⇅</button>
+          </div>
+        </section>
+      )}
 
       <section className={hasShape ? "" : "disabled"}>
         <div className="section-title">Text</div>

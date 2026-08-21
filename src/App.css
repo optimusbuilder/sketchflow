@@ -57,6 +57,8 @@ section.disabled { opacity: 0.35; pointer-events: none; }
   background: white;
 }
 .sizes, .styles { display: flex; gap: 4px; }
+.arrange { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.arrange button { padding: 5px 0; font-size: 15px; }
 .styles button { flex: 1; }
 
 .exports { display: flex; flex-direction: column; gap: 4px; }
@@ -146,6 +148,32 @@ section.disabled { opacity: 0.35; pointer-events: none; }
   overflow: hidden;
   z-index: 20;
 }
+
+.recognition-prompt {
+  position: absolute;
+  z-index: 30;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 5px 16px rgba(59, 66, 82, 0.16);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.recognition-prompt button {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: white;
+  font: inherit;
+  cursor: pointer;
+}
+.recognition-prompt button:first-of-type { background: var(--accent); border-color: var(--accent); color: white; }
+.recognition-prompt small { opacity: 0.5; }
 
 /* ---------- landing page ---------- */
 .landing { overflow-x: hidden; overflow-y: auto; height: 100vh; }

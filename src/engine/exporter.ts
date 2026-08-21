@@ -33,7 +33,7 @@ function buildCleanSVG(elements: Element[]): { svg: SVGSVGElement; w: number; h:
   svg.setAttribute("height", String(h));
   svg.setAttribute("viewBox", `${minX - pad} ${minY - pad} ${w} ${h}`);
 
-  renderScene(svg, elements, null, { x: 0, y: 0 }, 1);
+  renderScene(svg, elements, [], { x: 0, y: 0 }, 1);
 
   // insert background AFTER renderScene (it clears the svg), as the bottom layer
   const bg = document.createElementNS(NS, "rect");

@@ -56,6 +56,10 @@ export interface Arrow {
   end: { x: number; y: number };
   startShapeId?: string;
   endShapeId?: string;
+  /** normalized attachment point within the source/target shape */
+  startAnchor?: { x: number; y: number };
+  endAnchor?: { x: number; y: number };
+  label?: string;
   /** perpendicular offset of the elbow's middle segment */
   bend?: number;
   seed: number;

@@ -49,9 +49,11 @@ export function translate(e: Element, dx: number, dy: number): Element {
 export function arrowEndpoint(arrow: Arrow, end: "start" | "end", shapes: BoxShape[]): { x: number; y: number } {
   const raw = arrow[end];
   const shapeId = end === "start" ? arrow.startShapeId : arrow.endShapeId;
+  const anchor = end === "start" ? arrow.startAnchor : arrow.endAnchor;
   if (!shapeId) return raw;
   const shape = shapes.find((s) => s.id === shapeId);
   if (!shape) return raw;
+  if (anchor) return { x: shape.x + shape.w * anchor.x, y: shape.y + shape.h * anchor.y };
   const other = end === "start" ? arrow.end : arrow.start;
   const cx = shape.x + shape.w / 2;
   const cy = shape.y + shape.h / 2;
@@ -67,6 +69,33 @@ export function arrowEndpoint(arrow: Arrow, end: "start" | "end", shapes: BoxSha
   return { x: cx + dx * s, y: cy + dy * s };
 }
 
+export function anchorForPoint(shape: BoxShape, point: { x: number; y: number }) {
+  return {
+    x: Math.max(0, Math.min(1, (point.x - shape.x) / Math.max(shape.w, 1))),
+    y: Math.max(0, Math.min(1, (point.y - shape.y) / Math.max(shape.h, 1))),
+  };
+}
+
+/**
+ * Find the exact place a pointer path enters or leaves a shape. Bisection over
+ * hitTest works for rectangles, ellipses and diamonds without shape-specific
+ * line intersection code.
+ */
+export function boundaryBetween(shape: BoxShape, a: { x: number; y: number }, b: { x: number; y: number }) {
+  const aInside = hitTest(shape, a.x, a.y, 0);
+  const bInside = hitTest(shape, b.x, b.y, 0);
+  if (aInside === bInside) return aInside ? a : b;
+
+  let inside = aInside ? a : b;
+  let outside = aInside ? b : a;
+  for (let i = 0; i < 18; i++) {
+    const mid = { x: (inside.x + outside.x) / 2, y: (inside.y + outside.y) / 2 };
+    if (hitTest(shape, mid.x, mid.y, 0)) inside = mid;
+    else outside = mid;
+  }
+  return { x: (inside.x + outside.x) / 2, y: (inside.y + outside.y) / 2 };
+}
+
 export function shapeAt(shapes: BoxShape[], x: number, y: number): BoxShape | undefined {
   for (let i = shapes.length - 1; i >= 0; i--) {
     if (hitTest(shapes[i], x, y)) return shapes[i];
@@ -76,8 +105,12 @@ export function shapeAt(shapes: BoxShape[], x: number, y: number): BoxShape | un
 
 export interface ArrowRoute {
   points: { x: number; y: number }[];
-  /** true if the draggable middle segment is vertical (arrow runs mostly horizontally) */
-  middleIsVertical: boolean;
+  /** index of the points array where the draggable segment starts */
+  dragSegment: number;
+  /** coordinate axis that moves the draggable segment */
+  bendAxis: "x" | "y";
+  /** effective offset used for the bend, including the default dogleg */
+  bend: number;
 }
 
 /** Orthogonal (elbow) route for an arrow with an adjustable middle segment. */
@@ -88,18 +121,49 @@ export function arrowRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
   const dy = end.y - start.y;
 
   if (Math.abs(dx) >= Math.abs(dy)) {
-    // horizontal run: out of the side, vertical jog, into the other side
-    const mx = (start.x + end.x) / 2 + (arrow.bend ?? 0);
+    if (Math.abs(dy) < 24) {
+      // Aligned shapes need a real dogleg: the old 4-point route collapsed to
+      // a straight line. Drag the long horizontal segment up/down to reroute.
+      const bend = arrow.bend ?? 80;
+      const mx = (start.x + end.x) / 2;
+      const y = start.y + bend;
+      return {
+        points: [start, { x: mx, y: start.y }, { x: mx, y }, { x: end.x, y }, end],
+        dragSegment: 2,
+        bendAxis: "y",
+        bend,
+      };
+    }
+    // Horizontal run: the vertical jog moves left/right.
+    const bend = arrow.bend ?? 0;
+    const mx = (start.x + end.x) / 2 + bend;
     return {
       points: [start, { x: mx, y: start.y }, { x: mx, y: end.y }, end],
-      middleIsVertical: true,
+      dragSegment: 1,
+      bendAxis: "x",
+      bend,
     };
   }
-  // vertical run
-  const my = (start.y + end.y) / 2 + (arrow.bend ?? 0);
+  if (Math.abs(dx) < 24) {
+    // Vertical equivalent: drag the long vertical segment left/right.
+    const bend = arrow.bend ?? 80;
+    const my = (start.y + end.y) / 2;
+    const x = start.x + bend;
+    return {
+      points: [start, { x: start.x, y: my }, { x, y: my }, { x, y: end.y }, end],
+      dragSegment: 2,
+      bendAxis: "x",
+      bend,
+    };
+  }
+  // Vertical run: the horizontal jog moves up/down.
+  const bend = arrow.bend ?? 0;
+  const my = (start.y + end.y) / 2 + bend;
   return {
     points: [start, { x: start.x, y: my }, { x: end.x, y: my }, end],
-    middleIsVertical: false,
+    dragSegment: 1,
+    bendAxis: "y",
+    bend,
   };
 }
 
@@ -114,5 +178,11 @@ function distToSeg(p: { x: number; y: number }, a: { x: number; y: number }, b: 
 /** Is the pointer near the arrow's draggable middle segment? */
 export function nearArrowMiddle(arrow: Arrow, shapes: BoxShape[], p: { x: number; y: number }, tol = 8): boolean {
   const route = arrowRoute(arrow, shapes);
-  return distToSeg(p, route.points[1], route.points[2]) <= tol;
+  return distToSeg(p, route.points[route.dragSegment], route.points[route.dragSegment + 1]) <= tol;
+}
+
+/** Hit-test the visible elbow path rather than its whole bounding box. */
+export function nearArrow(arrow: Arrow, shapes: BoxShape[], p: { x: number; y: number }, tol = 10): boolean {
+  const { points } = arrowRoute(arrow, shapes);
+  return points.slice(0, -1).some((start, index) => distToSeg(p, start, points[index + 1]) <= tol);
 }

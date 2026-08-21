@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import type { BoxShape, Element, TextStyle } from "./engine/types";
+import type { BoxShape, Element, ShapeKind, TextStyle } from "./engine/types";
 import { isArrow, isBox } from "./engine/types";
+import { bounds } from "./engine/geometry";
 
 export type Tool = "select" | "draw" | "arrow";
 
@@ -15,10 +16,12 @@ interface Store {
   activeDocId: string;
   elements: Element[];
   selectedId: string | null;
+  selectedIds: string[];
   tool: Tool;
   history: Element[][];
   preview: [number, number][] | null;
   arrowPreview: Element | null;
+  recognition: { kind: ShapeKind; box: { x: number; y: number; w: number; h: number }; points: [number, number][] } | null;
   pan: { x: number; y: number };
   zoom: number;
   editingId: string | null;
@@ -28,8 +31,13 @@ interface Store {
   setTextStyle: (style: Partial<TextStyle>) => void;
   setTool: (t: Tool) => void;
   add: (e: Element) => void;
+  suggestRecognition: (candidate: { kind: ShapeKind; box: { x: number; y: number; w: number; h: number }; points: [number, number][] }) => void;
+  acceptRecognition: () => void;
+  rejectRecognition: () => void;
   stamp: (kind: ShapeKind, x: number, y: number) => void;
   select: (id: string | null) => void;
+  toggleSelect: (id: string) => void;
+  selectMany: (ids: string[]) => void;
   updateElement: (el: Element) => void;
   moveSelected: (dx: number, dy: number) => void;
   beginEdit: (id: string) => void;
@@ -37,13 +45,12 @@ interface Store {
   deleteSelected: () => void;
   beginHistory: () => void;
   undo: () => void;
+  arrangeSelected: (mode: "left" | "center" | "right" | "top" | "middle" | "bottom" | "distribute-x" | "distribute-y") => void;
   switchDoc: (id: string) => void;
   createDoc: () => void;
   renameDoc: (id: string, name: string) => void;
   deleteDoc: (id: string) => void;
 }
-
-import type { ShapeKind } from "./engine/types";
 
 let nextId = 1;
 export const genId = () => `el-${nextId++}`;
@@ -129,9 +136,15 @@ function persistDoc(id: string, data: DocData) {
 const initialElements = docData.get(activeDocId)?.elements ?? [];
 if (!initialElements.length && !docData.has(activeDocId)) {
   // brand-new install: seed the first sketch with a small starter diagram
+  const r = genId();
+  const d = genId();
+  const e = genId();
   initialElements.push(
-    { id: genId(), kind: "rect", x: 120, y: 140, w: 180, h: 90, seed: genSeed() } as BoxShape,
-    { id: genId(), kind: "ellipse", x: 460, y: 320, w: 200, h: 120, seed: genSeed() } as BoxShape
+    { id: r, kind: "rounded-rect", x: 90, y: 150, w: 170, h: 80, seed: genSeed(), fill: "#a3be8c", text: "start", textStyle: { fontSize: 18 } } as BoxShape,
+    { id: d, kind: "diamond", x: 340, y: 120, w: 160, h: 140, seed: genSeed(), fill: "#ebcb8b", text: "ok?" } as BoxShape,
+    { id: e, kind: "ellipse", x: 590, y: 140, w: 190, h: 110, seed: genSeed(), fill: "#88c0d0", text: "ship it", textStyle: { fontSize: 20, bold: true } } as BoxShape,
+    { id: genId(), start: { x: 260, y: 190 }, end: { x: 338, y: 190 }, startShapeId: r, endShapeId: d, seed: genSeed() },
+    { id: genId(), start: { x: 500, y: 190 }, end: { x: 588, y: 195 }, startShapeId: d, endShapeId: e, seed: genSeed() }
   );
   docData.set(activeDocId, { elements: initialElements });
   persistDoc(activeDocId, { elements: initialElements });
@@ -153,10 +166,12 @@ export const useStore = create<Store>((set, get) => {
     activeDocId,
     elements: initialElements,
     selectedId: null,
+    selectedIds: [],
     tool: "select",
     history: [],
     preview: null,
     arrowPreview: null,
+    recognition: null,
     pan: docData.get(activeDocId)?.pan ?? { x: 0, y: 0 },
     zoom: docData.get(activeDocId)?.zoom ?? 1,
     editingId: null,
@@ -195,7 +210,7 @@ export const useStore = create<Store>((set, get) => {
         return { history: [...s.history.slice(-50), s.elements], elements };
       }),
 
-    setTool: (tool) => set({ tool, selectedId: null, editingId: null }),
+    setTool: (tool) => set({ tool, selectedId: null, selectedIds: [], editingId: null }),
 
     add: (e) =>
       set((s) => {
@@ -204,6 +219,44 @@ export const useStore = create<Store>((set, get) => {
           elements: [...s.elements, e],
           history: [...s.history.slice(-50), s.elements],
           selectedId: e.id,
+          selectedIds: [e.id],
+        };
+      }),
+
+    suggestRecognition: (recognition) => set({ recognition }),
+
+    acceptRecognition: () =>
+      set((s) => {
+        if (!s.recognition) return {};
+        const shape: BoxShape = {
+          id: genId(),
+          kind: s.recognition.kind,
+          ...s.recognition.box,
+          seed: genSeed(),
+        };
+        const elements = [...s.elements, shape];
+        persistDoc(s.activeDocId, { elements, pan: s.pan, zoom: s.zoom });
+        return {
+          elements,
+          history: [...s.history.slice(-50), s.elements],
+          selectedId: shape.id,
+          selectedIds: [shape.id],
+          recognition: null,
+        };
+      }),
+
+    rejectRecognition: () =>
+      set((s) => {
+        if (!s.recognition) return {};
+        const stroke = { id: genId(), points: s.recognition.points, seed: genSeed() };
+        const elements = [...s.elements, stroke];
+        persistDoc(s.activeDocId, { elements, pan: s.pan, zoom: s.zoom });
+        return {
+          elements,
+          history: [...s.history.slice(-50), s.elements],
+          selectedId: stroke.id,
+          selectedIds: [stroke.id],
+          recognition: null,
         };
       }),
 
@@ -213,7 +266,17 @@ export const useStore = create<Store>((set, get) => {
       get().add({ id: genId(), kind, x: x - w / 2, y: y - h / 2, w, h, seed: genSeed() } as BoxShape);
     },
 
-    select: (selectedId) => set({ selectedId, editingId: null }),
+    select: (selectedId) => set({ selectedId, selectedIds: selectedId ? [selectedId] : [], editingId: null }),
+
+    toggleSelect: (id) =>
+      set((s) => {
+        const selectedIds = s.selectedIds.includes(id)
+          ? s.selectedIds.filter((selected) => selected !== id)
+          : [...s.selectedIds, id];
+        return { selectedIds, selectedId: selectedIds.at(-1) ?? null, editingId: null };
+      }),
+
+    selectMany: (selectedIds) => set({ selectedIds, selectedId: selectedIds.at(-1) ?? null, editingId: null }),
 
     updateElement: (el) =>
       set((s) => {
@@ -224,8 +287,8 @@ export const useStore = create<Store>((set, get) => {
 
     moveSelected: (dx, dy) =>
       set((s) => {
-        if (!s.selectedId) return {};
-        const id = s.selectedId;
+        if (!s.selectedIds.length) return {};
+        const ids = new Set(s.selectedIds);
         const translate = (e: Element): Element => {
           if (isBox(e)) return { ...e, x: e.x + dx, y: e.y + dy };
           if (isArrow(e))
@@ -237,9 +300,9 @@ export const useStore = create<Store>((set, get) => {
           return { ...e, points: e.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
         };
         const attached = (e: Element): boolean =>
-          isArrow(e) && (e.startShapeId === id || e.endShapeId === id);
+          isArrow(e) && (ids.has(e.startShapeId ?? "") || ids.has(e.endShapeId ?? ""));
         const elements = s.elements.map((e) =>
-          e.id === id || attached(e) ? translate(e) : e
+          ids.has(e.id) || (attached(e) && !ids.has(e.id)) ? translate(e) : e
         );
         persistDoc(s.activeDocId, { elements, pan: s.pan, zoom: s.zoom });
         return { elements };
@@ -250,18 +313,19 @@ export const useStore = create<Store>((set, get) => {
 
     deleteSelected: () =>
       set((s) => {
-        if (!s.selectedId) return {};
-        const id = s.selectedId;
+        if (!s.selectedIds.length) return {};
+        const ids = new Set(s.selectedIds);
         const elements = s.elements.filter(
           (e) =>
-            e.id !== id &&
-            !(isArrow(e) && (e.startShapeId === id || e.endShapeId === id))
+            !ids.has(e.id) &&
+            !(isArrow(e) && (ids.has(e.startShapeId ?? "") || ids.has(e.endShapeId ?? "")))
         );
         persistDoc(s.activeDocId, { elements, pan: s.pan, zoom: s.zoom });
         return {
           elements,
           history: [...s.history.slice(-50), s.elements],
           selectedId: null,
+          selectedIds: [],
           editingId: null,
         };
       }),
@@ -277,8 +341,49 @@ export const useStore = create<Store>((set, get) => {
           elements,
           history: s.history.slice(0, -1),
           selectedId: null,
+          selectedIds: [],
           editingId: null,
         };
+      }),
+
+    arrangeSelected: (mode) =>
+      set((s) => {
+        const selected = s.elements.filter((e) => s.selectedIds.includes(e.id));
+        if (selected.length < 2) return {};
+        const translate = (element: Element, dx: number, dy: number): Element => {
+          if (isBox(element)) return { ...element, x: element.x + dx, y: element.y + dy };
+          if (isArrow(element)) return { ...element, start: { x: element.start.x + dx, y: element.start.y + dy }, end: { x: element.end.x + dx, y: element.end.y + dy } };
+          return { ...element, points: element.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
+        };
+        const changes = new Map<string, { dx: number; dy: number }>();
+        const rects = selected.map((element) => ({ element, rect: bounds(element) }));
+        if (mode === "distribute-x" || mode === "distribute-y") {
+          if (rects.length < 3) return {};
+          const horizontal = mode === "distribute-x";
+          const sorted = [...rects].sort((a, b) => (horizontal ? a.rect.x - b.rect.x : a.rect.y - b.rect.y));
+          const first = horizontal ? sorted[0].rect.x : sorted[0].rect.y;
+          const lastRect = sorted[sorted.length - 1].rect;
+          const last = horizontal ? lastRect.x : lastRect.y;
+          const step = (last - first) / (sorted.length - 1);
+          sorted.forEach(({ element, rect }, index) => changes.set(element.id, horizontal ? { dx: first + step * index - rect.x, dy: 0 } : { dx: 0, dy: first + step * index - rect.y }));
+        } else {
+          const all = rects.map(({ rect }) => rect);
+          const minX = Math.min(...all.map((r) => r.x));
+          const maxX = Math.max(...all.map((r) => r.x + r.w));
+          const minY = Math.min(...all.map((r) => r.y));
+          const maxY = Math.max(...all.map((r) => r.y + r.h));
+          rects.forEach(({ element, rect }) => {
+            const dx = mode === "left" ? minX - rect.x : mode === "right" ? maxX - (rect.x + rect.w) : mode === "center" ? (minX + maxX - rect.w) / 2 - rect.x : 0;
+            const dy = mode === "top" ? minY - rect.y : mode === "bottom" ? maxY - (rect.y + rect.h) : mode === "middle" ? (minY + maxY - rect.h) / 2 - rect.y : 0;
+            changes.set(element.id, { dx, dy });
+          });
+        }
+        const elements = s.elements.map((element) => {
+          const change = changes.get(element.id);
+          return change ? translate(element, change.dx, change.dy) : element;
+        });
+        persistDoc(s.activeDocId, { elements, pan: s.pan, zoom: s.zoom });
+        return { elements, history: [...s.history.slice(-50), s.elements] };
       }),
 
     switchDoc: (id) => {

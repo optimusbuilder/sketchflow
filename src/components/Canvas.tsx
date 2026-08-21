@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useStore, genId, genSeed } from "../store";
 import { recognize } from "../engine/recognize";
-import { hitTest, shapeAt, nearArrowMiddle, arrowRoute } from "../engine/geometry";
+import { anchorForPoint, arrowRoute, boundaryBetween, bounds, hitTest, nearArrow, nearArrowMiddle, shapeAt } from "../engine/geometry";
 import type { Arrow, BoxShape, Element } from "../engine/types";
 import { isArrow, isBox } from "../engine/types";
 
@@ -11,6 +11,11 @@ interface Pt {
 }
 
 type Corner = "nw" | "ne" | "sw" | "se";
+type ArrowDraft = Arrow & { startRaw: Pt; lastFreePoint: Pt };
+
+function distance(a: Pt, b: Pt) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 function cornerAt(el: Element, p: Pt): Corner | null {
   if (!isBox(el)) return null;
@@ -30,9 +35,11 @@ function cornerAt(el: Element, p: Pt): Corner | null {
 export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | null> }) {
   const drawing = useRef<Pt[] | null>(null);
   const dragStart = useRef<Pt | null>(null);
-  const arrowDraft = useRef<Arrow | null>(null);
+  const arrowDraft = useRef<ArrowDraft | null>(null);
   const resize = useRef<{ corner: Corner; orig: BoxShape } | null>(null);
   const bendDrag = useRef<{ arrow: Arrow; grab: { x: number; y: number } } | null>(null);
+  const endpointDrag = useRef<{ arrow: Arrow; end: "start" | "end"; lastFreePoint: Pt; leftOriginal: boolean } | null>(null);
+  const marquee = useRef<Pt | null>(null);
   const panDrag = useRef<{ space: boolean; active: boolean; last: { x: number; y: number } }>({
     space: false,
     active: false,
@@ -67,8 +74,12 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       x: (e.clientX - rect.left - pan.x) / zoom,
       y: (e.clientY - rect.top - pan.y) / zoom,
     };
-    const hit = [...elements].reverse().find((el) => hitTest(el, p.x, p.y));
+    const hit = [...elements].reverse().find((el) => isArrow(el) ? nearArrow(el, elements.filter(isBox), p) : hitTest(el, p.x, p.y));
     if (hit && isBox(hit)) beginEdit(hit.id);
+    if (hit && isArrow(hit)) {
+      const label = window.prompt("Arrow label", hit.label ?? "");
+      if (label !== null) useStore.getState().updateElement({ ...hit, label });
+    }
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -83,15 +94,40 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
     }
 
     if (tool === "select") {
-      const hit = [...elements].reverse().find((el) => hitTest(el, p.x, p.y));
+      const shapes = elements.filter(isBox);
+      const hit = [...elements].reverse().find((el) =>
+        isArrow(el) ? nearArrow(el, shapes, p) : hitTest(el, p.x, p.y)
+      );
+      if (e.shiftKey && hit) {
+        useStore.getState().toggleSelect(hit.id);
+        return;
+      }
       select(hit?.id ?? null);
+      if (!hit) {
+        marquee.current = p;
+        return;
+      }
       if (hit) {
         beginHistory();
         const corner = cornerAt(hit, p);
         if (corner && isBox(hit)) {
           resize.current = { corner, orig: { ...hit } };
-        } else if (isArrow(hit) && nearArrowMiddle(hit, elements.filter(isBox), p)) {
-          bendDrag.current = { arrow: { ...hit }, grab: p };
+        } else if (isArrow(hit)) {
+          const route = arrowRoute(hit, shapes);
+          const start = route.points[0];
+          const end = route.points.at(-1)!;
+          if (distance(p, start) <= 16 || distance(p, end) <= 16) {
+            endpointDrag.current = {
+              arrow: { ...hit },
+              end: distance(p, start) <= distance(p, end) ? "start" : "end",
+              lastFreePoint: p,
+              leftOriginal: false,
+            };
+          } else if (nearArrowMiddle(hit, shapes, p, 16)) {
+            bendDrag.current = { arrow: { ...hit }, grab: p };
+          } else {
+            dragStart.current = p;
+          }
         } else {
           dragStart.current = p;
         }
@@ -101,12 +137,15 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
 
     (e.target as unknown as { setPointerCapture: (id: number) => void }).setPointerCapture(e.pointerId);
     if (tool === "arrow") {
+      const startShape = shapeAt(elements.filter(isBox), p.x, p.y);
       arrowDraft.current = {
         id: genId(),
         start: p,
         end: p,
-        startShapeId: shapeAt(elements.filter((el) => "kind" in el), p.x, p.y)?.id,
+        startShapeId: startShape?.id,
         seed: genSeed(),
+        startRaw: p,
+        lastFreePoint: p,
       };
     } else {
       drawing.current = [p];
@@ -126,12 +165,32 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       panDrag.current.last = { x: e.clientX, y: e.clientY };
       return;
     }
+    if (endpointDrag.current) {
+      const drag = endpointDrag.current;
+      const shapes = useStore.getState().elements.filter(isBox);
+      const target = shapeAt(shapes, p.x, p.y);
+      const originalId = drag.end === "start" ? drag.arrow.startShapeId : drag.arrow.endShapeId;
+      const oppositeId = drag.end === "start" ? drag.arrow.endShapeId : drag.arrow.startShapeId;
+      if (target && target.id !== oppositeId && (drag.leftOriginal || target.id !== originalId)) {
+        const contact = boundaryBetween(target, drag.lastFreePoint, p);
+        updateElement(drag.end === "start"
+          ? { ...drag.arrow, start: contact, startShapeId: target.id, startAnchor: anchorForPoint(target, contact) }
+          : { ...drag.arrow, end: contact, endShapeId: target.id, endAnchor: anchorForPoint(target, contact) });
+      } else if (!target) {
+        drag.leftOriginal = true;
+        drag.lastFreePoint = p;
+        updateElement(drag.end === "start"
+          ? { ...drag.arrow, start: p, startShapeId: undefined, startAnchor: undefined }
+          : { ...drag.arrow, end: p, endShapeId: undefined, endAnchor: undefined });
+      }
+      return;
+    }
     if (bendDrag.current) {
       const { arrow, grab } = bendDrag.current;
       const shapes = useStore.getState().elements.filter(isBox);
       const route = arrowRoute(arrow, shapes);
-      const delta = route.middleIsVertical ? p.x - grab.x : p.y - grab.y;
-      updateElement({ ...arrow, bend: (arrow.bend ?? 0) + delta });
+      const delta = route.bendAxis === "x" ? p.x - grab.x : p.y - grab.y;
+      updateElement({ ...arrow, bend: route.bend + delta });
       return;
     }
     if (resize.current) {
@@ -158,14 +217,36 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       dragStart.current = p;
       return;
     }
+    if (marquee.current) return;
     if (drawing.current) drawing.current.push(p);
     if (arrowDraft.current) {
-      arrowDraft.current.end = p;
-      arrowDraft.current.endShapeId = shapeAt(
-        useStore.getState().elements.filter((el) => "kind" in el),
-        p.x,
-        p.y
-      )?.id;
+      const draft = arrowDraft.current;
+      const shapes = useStore.getState().elements.filter(isBox);
+      const source = shapes.find((shape) => shape.id === draft.startShapeId);
+
+      // Freeze the source anchor at the exact point the pointer leaves it.
+      if (source && !draft.startAnchor && !hitTest(source, p.x, p.y, 0)) {
+        const contact = boundaryBetween(source, draft.startRaw, p);
+        draft.start = contact;
+        draft.startAnchor = anchorForPoint(source, contact);
+      }
+
+      const target = shapeAt(shapes, p.x, p.y);
+      if (target && target.id !== draft.startShapeId) {
+        // Stop at the first edge crossing, rather than projecting to a shape's
+        // centre or following the cursor through the target shape.
+        if (draft.endShapeId !== target.id) {
+          const contact = boundaryBetween(target, draft.lastFreePoint, p);
+          draft.end = contact;
+          draft.endShapeId = target.id;
+          draft.endAnchor = anchorForPoint(target, contact);
+        }
+      } else {
+        draft.end = p;
+        draft.endShapeId = undefined;
+        draft.endAnchor = undefined;
+        draft.lastFreePoint = p;
+      }
     }
     if (drawing.current || arrowDraft.current) {
       // live preview handled by parent re-render via store tick
@@ -173,9 +254,13 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent) => {
     panDrag.current.active = false;
-    const { add, tool } = useStore.getState();
+    const { add, tool, suggestRecognition } = useStore.getState();
+    if (endpointDrag.current) {
+      endpointDrag.current = null;
+      return;
+    }
     if (bendDrag.current) {
       bendDrag.current = null;
       return;
@@ -188,14 +273,33 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       dragStart.current = null;
       return;
     }
+    if (marquee.current) {
+      const start = marquee.current;
+      const end = getPt(e);
+      const x1 = Math.min(start.x, end.x);
+      const y1 = Math.min(start.y, end.y);
+      const x2 = Math.max(start.x, end.x);
+      const y2 = Math.max(start.y, end.y);
+      const ids = useStore.getState().elements
+        .filter((el) => {
+          const b = bounds(el);
+          return b.x >= x1 && b.y >= y1 && b.x + b.w <= x2 && b.y + b.h <= y2;
+        })
+        .map((el) => el.id);
+      useStore.getState().selectMany(ids);
+      marquee.current = null;
+      return;
+    }
     if (drawing.current && drawing.current.length > 2) {
       const pts = drawing.current;
       if (tool === "draw") {
-        add({
-          id: genId(),
-          points: pts.map((p) => [p.x, p.y] as [number, number]),
-          seed: genSeed(),
-        });
+        const r = recognize(pts);
+        const points = pts.map((p) => [p.x, p.y] as [number, number]);
+        if (r.kind === "freehand") {
+          add({ id: genId(), points, seed: genSeed() });
+        } else {
+          suggestRecognition({ kind: r.kind, box: r.box, points });
+        }
       } else {
         const r = recognize(pts);
         if (r.kind === "freehand") {
@@ -222,6 +326,11 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
     const onKey = (e: KeyboardEvent) => {
       if (typing()) return; // don't hijack keys while editing text
       const s = useStore.getState();
+      if (s.recognition) {
+        if (e.key === "Enter") s.acceptRecognition();
+        if (e.key === "Escape") s.rejectRecognition();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "z") {
         e.preventDefault();
         s.undo();

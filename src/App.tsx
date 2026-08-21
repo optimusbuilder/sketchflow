@@ -11,7 +11,12 @@ import { isBox } from "./engine/types";
 import "./App.css";
 
 export default function App() {
-  const [entered, setEntered] = useState(false);
+  const [entered, setEntered] = useState(() => window.location.hash === "#studio");
+  useEffect(() => {
+    const onHash = () => setEntered(window.location.hash === "#studio");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   if (!entered) return <Landing onStart={() => setEntered(true)} />;
   return <Studio />;
 }
@@ -19,11 +24,13 @@ function Studio() {
   const svgRef = useRef<SVGSVGElement>(null);
   const elements = useStore((s) => s.elements);
   const selectedId = useStore((s) => s.selectedId);
+  const selectedIds = useStore((s) => s.selectedIds);
   const preview = useStore((s) => s.preview);
   const arrowPreview = useStore((s) => s.arrowPreview);
   const pan = useStore((s) => s.pan);
   const zoom = useStore((s) => s.zoom);
   const editingId = useStore((s) => s.editingId);
+  const recognition = useStore((s) => s.recognition);
 
   useEffect(() => {
     if (!svgRef.current) return;
@@ -31,8 +38,9 @@ function Studio() {
     if (preview && preview.length > 1)
       all.push({ id: "preview", points: preview, seed: 1 } as Freehand);
     if (arrowPreview) all.push(arrowPreview);
-    renderScene(svgRef.current, all, selectedId, pan, zoom);
-  }, [elements, selectedId, preview, arrowPreview, pan, zoom]);
+    if (recognition) all.push({ id: "recognition-preview", kind: recognition.kind, ...recognition.box, seed: 1 } as BoxShape);
+    renderScene(svgRef.current, all, selectedIds, pan, zoom);
+  }, [elements, selectedId, selectedIds, preview, arrowPreview, recognition, pan, zoom]);
 
   const editing = editingId
     ? (elements.find((e) => e.id === editingId && isBox(e)) as BoxShape | undefined)
@@ -49,8 +57,29 @@ function Studio() {
         <div className="canvas-wrap">
           <Canvas svgRef={svgRef} />
           {editing && <TextEditor shape={editing} />}
+          {recognition && <RecognitionPrompt recognition={recognition} />}
         </div>
       </div>
+    </div>
+  );
+}
+
+function RecognitionPrompt({ recognition }: { recognition: NonNullable<ReturnType<typeof useStore.getState>["recognition"]> }) {
+  const pan = useStore((s) => s.pan);
+  const zoom = useStore((s) => s.zoom);
+  const acceptRecognition = useStore((s) => s.acceptRecognition);
+  const rejectRecognition = useStore((s) => s.rejectRecognition);
+  const label = recognition.kind === "rect" ? "rectangle" : recognition.kind;
+
+  return (
+    <div
+      className="recognition-prompt"
+      style={{ left: pan.x + (recognition.box.x + recognition.box.w / 2) * zoom, top: pan.y + (recognition.box.y + recognition.box.h) * zoom + 14 }}
+    >
+      <span>Detected: {label}</span>
+      <button onClick={acceptRecognition}>Use</button>
+      <button onClick={rejectRecognition}>Keep stroke</button>
+      <small>Enter / Esc</small>
     </div>
   );
 }

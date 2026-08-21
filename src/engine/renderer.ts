@@ -15,7 +15,7 @@ const options = {
 export function renderScene(
   svg: SVGSVGElement,
   elements: Element[],
-  selectedId: string | null,
+  selectedIds: string[],
   pan: { x: number; y: number } = { x: 0, y: 0 },
   zoom = 1
 ) {
@@ -34,8 +34,9 @@ export function renderScene(
     if (node) world.appendChild(node);
 
     if (isBox(el) && el.text) world.appendChild(renderText(el));
+    if (isArrow(el) && el.label) world.appendChild(renderArrowLabel(el, shapes));
 
-    if (el.id === selectedId) {
+    if (selectedIds.includes(el.id)) {
       const b = bboxOf(el);
       const sel = document.createElementNS("http://www.w3.org/2000/svg", "rect");
       sel.setAttribute("x", String(b.x - 8));
@@ -67,8 +68,50 @@ export function renderScene(
           world.appendChild(h);
         }
       }
+      if (isArrow(el)) {
+        const route = arrowRoute(el, shapes);
+        const a = route.points[route.dragSegment];
+        const b = route.points[route.dragSegment + 1];
+        const handle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        handle.setAttribute("cx", String((a.x + b.x) / 2));
+        handle.setAttribute("cy", String((a.y + b.y) / 2));
+        handle.setAttribute("r", "8");
+        handle.setAttribute("fill", "#fff");
+        handle.setAttribute("stroke", "#5e81ac");
+        handle.setAttribute("stroke-width", "2");
+        handle.setAttribute("data-arrow-bend", "true");
+        world.appendChild(handle);
+        for (const point of [route.points[0], route.points.at(-1)!]) {
+          const endpoint = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          endpoint.setAttribute("cx", String(point.x));
+          endpoint.setAttribute("cy", String(point.y));
+          endpoint.setAttribute("r", "6");
+          endpoint.setAttribute("fill", "#fff");
+          endpoint.setAttribute("stroke", "#5e81ac");
+          endpoint.setAttribute("stroke-width", "2");
+          world.appendChild(endpoint);
+        }
+      }
     }
   }
+}
+
+function renderArrowLabel(arrow: Arrow, shapes: BoxShape[]): SVGElement {
+  const route = arrowRoute(arrow, shapes);
+  const a = route.points[route.dragSegment];
+  const b = route.points[route.dragSegment + 1];
+  const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  text.setAttribute("x", String((a.x + b.x) / 2));
+  text.setAttribute("y", String((a.y + b.y) / 2 - 10));
+  text.setAttribute("text-anchor", "middle");
+  text.setAttribute("font-size", "14");
+  text.setAttribute("font-family", "inherit");
+  text.setAttribute("fill", "#2e3440");
+  text.setAttribute("stroke", "#f4f1ea");
+  text.setAttribute("stroke-width", "5");
+  text.setAttribute("paint-order", "stroke");
+  text.textContent = arrow.label ?? "";
+  return text;
 }
 
 function bboxOf(el: Element) {
