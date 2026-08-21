@@ -126,6 +126,13 @@ function saveIndexNow(d: DocMeta[], active: string) {
 }
 
 function persistDoc(id: string, data: DocData) {
+  // Tab switching reads this cache. Keep it in sync with localStorage so a
+  // just-saved sketch never gets replaced with its boot-time version.
+  docData.set(id, {
+    elements: [...data.elements],
+    pan: data.pan ? { ...data.pan } : undefined,
+    zoom: data.zoom,
+  });
   try {
     localStorage.setItem(docKey(id), JSON.stringify(data));
   } catch {
@@ -391,7 +398,9 @@ export const useStore = create<Store>((set, get) => {
       if (id === s.activeDocId) return;
       // save current view into the outgoing doc
       persistDoc(s.activeDocId, { elements: s.elements, pan: s.pan, zoom: s.zoom });
-      const next = docData.get(id) ?? { elements: [] };
+      // Read storage again rather than trusting only the boot-time cache.
+      // This also makes a reload/switch cycle deterministic.
+      const next = loadJSON<DocData>(docKey(id)) ?? docData.get(id) ?? { elements: [] };
       docData.set(id, next);
       saveIndexNow(s.docs, id);
       set({
