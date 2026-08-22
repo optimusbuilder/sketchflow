@@ -1,5 +1,21 @@
 import type { Arrow, BoxShape, Element, Freehand } from "./types";
 import { isArrow, isBox } from "./types";
+import { findRoute } from "./router";
+
+/** Does the straight segment between two points pass through an obstacle shape? */
+function crossesShape(x1: number, y1: number, x2: number, y2: number, shapes: BoxShape[], skipA?: string, skipB?: string): boolean {
+  for (const s of shapes) {
+    if (s.id === skipA || s.id === skipB) continue;
+    const steps = Math.max(4, Math.floor(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / 8));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = x1 + (x2 - x1) * t;
+      const y = y1 + (y2 - y1) * t;
+      if (hitTest(s, x, y, 12)) return true;
+    }
+  }
+  return false;
+}
 
 export function bounds(e: Element): { x: number; y: number; w: number; h: number } {
   if (isBox(e)) return { x: e.x, y: e.y, w: e.w, h: e.h };
@@ -111,12 +127,39 @@ export interface ArrowRoute {
   bendAxis: "x" | "y";
   /** effective offset used for the bend, including the default dogleg */
   bend: number;
+  /** present when the path came from obstacle-avoiding A* */
+  smartRoute?: { x: number; y: number }[];
 }
 
 /** Orthogonal (elbow) route for an arrow with an adjustable middle segment. */
 export function arrowRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
   const start = arrowEndpoint(arrow, "start", shapes);
   const end = arrowEndpoint(arrow, "end", shapes);
+
+  // Smart routing: when the user hasn't placed a manual bend and the direct
+  // elbow would cut through another shape, ask the A* router for a detour.
+  if (arrow.bend === undefined && shapes.length > (arrow.startShapeId ? 2 : 0)) {
+    const midX = (start.x + end.x) / 2;
+    const blocked =
+      crossesShape(start.x, start.y, midX, start.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
+      crossesShape(midX, start.y, midX, end.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
+      crossesShape(midX, end.y, end.x, end.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
+      crossesShape(start.x, start.y, start.x, end.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
+      crossesShape(start.x, end.y, end.x, end.y, shapes, arrow.startShapeId, arrow.endShapeId);
+    if (blocked) {
+      const routed = findRoute(start, end, shapes, { skipFromId: arrow.startShapeId, skipToId: arrow.endShapeId });
+      if (routed && routed.length >= 2) {
+        return {
+          points: [start, ...routed, end],
+          dragSegment: Math.max(1, Math.floor(routed.length / 2)),
+          bendAxis: "y",
+          bend: 0,
+          smartRoute: routed,
+        };
+      }
+    }
+  }
+
   const dx = end.x - start.x;
   const dy = end.y - start.y;
 

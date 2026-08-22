@@ -62,7 +62,7 @@ interface Store {
   loadFromFile: (file: File) => void;
   arrangeSelected: (mode: "left" | "center" | "right" | "top" | "middle" | "bottom" | "distribute-x" | "distribute-y") => void;
   switchDoc: (id: string) => void;
-  createDoc: () => void;
+  createDoc: (templateElements?: Element[]) => void;
   renameDoc: (id: string, name: string) => void;
   deleteDoc: (id: string) => void;
 }
@@ -548,18 +548,19 @@ export const useStore = create<Store>((set, get) => {
       });
     },
 
-    createDoc: () => {
+    createDoc: (templateElements) => {
       const s = get();
       persistDoc(s.activeDocId, { elements: s.elements, pan: s.pan, zoom: s.zoom });
       const meta: DocMeta = { id: genDocId(), name: `Sketch ${s.docs.length + 1}`, createdAt: Date.now() };
       const docsNew = [...s.docs, meta];
-      docData.set(meta.id, { elements: [] });
-      persistDoc(meta.id, { elements: [] });
+      const seeded = templateElements ?? [];
+      docData.set(meta.id, { elements: seeded });
+      persistDoc(meta.id, { elements: seeded });
       saveIndexNow(docsNew, meta.id);
       set({
         docs: docsNew,
         activeDocId: meta.id,
-        elements: [],
+        elements: seeded,
         pan: { x: 0, y: 0 },
         zoom: 1,
         selectedId: null,

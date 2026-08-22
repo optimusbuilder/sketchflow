@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useStore } from "../store";
+import { TEMPLATES } from "../engine/templates";
 
 export default function DocBar() {
   const docs = useStore((s) => s.docs);
@@ -10,6 +11,7 @@ export default function DocBar() {
   const deleteDoc = useStore((s) => s.deleteDoc);
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -24,43 +26,75 @@ export default function DocBar() {
 
   return (
     <div className="docbar">
-      {docs.map((d) => (
-        <div key={d.id} className={`doc-tab${d.id === activeDocId ? " active" : ""}`}>
-          {renamingId === d.id ? (
-            <input
-              ref={inputRef}
-              defaultValue={d.name}
-              onBlur={() => commitRename(d.id)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") commitRename(d.id);
-                if (e.key === "Escape") setRenamingId(null);
-              }}
-            />
-          ) : (
+      <div className="docbar-tabs">
+        {docs.map((d) => (
+          <div key={d.id} className={`doc-tab${d.id === activeDocId ? " active" : ""}`}>
+            {renamingId === d.id ? (
+              <input
+                ref={inputRef}
+                defaultValue={d.name}
+                onBlur={() => commitRename(d.id)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") commitRename(d.id);
+                  if (e.key === "Escape") setRenamingId(null);
+                }}
+              />
+            ) : (
+              <button
+                className="doc-name"
+                onClick={() => switchDoc(d.id)}
+                onDoubleClick={() => setRenamingId(d.id)}
+                title={`${d.name} — double-click to rename`}
+              >
+                {d.name}
+              </button>
+            )}
             <button
-              className="doc-name"
-              onClick={() => switchDoc(d.id)}
-              onDoubleClick={() => setRenamingId(d.id)}
-              title={`${d.name} — double-click to rename`}
+              className="doc-close"
+              title="Delete sketch"
+              onClick={() => {
+                if (window.confirm(`Delete "${d.name}"? This cannot be undone.`)) deleteDoc(d.id);
+              }}
             >
-              {d.name}
+              ×
             </button>
-          )}
-          <button
-            className="doc-close"
-            title="Delete sketch"
-            onClick={() => {
-              if (window.confirm(`Delete "${d.name}"? This cannot be undone.`)) deleteDoc(d.id);
-            }}
-          >
-            ×
-          </button>
-        </div>
-      ))}
-      <button className="doc-add" onClick={createDoc} title="New sketch">
-        +
-      </button>
+          </div>
+        ))}
+      </div>
+      <div className="new-sketch-wrap">
+        <button
+          className="doc-add"
+          title="New sketch"
+          onClick={() => {
+            if (picking) {
+              createDoc();
+              setPicking(false);
+            } else {
+              setPicking(true);
+            }
+          }}
+        >
+          +
+        </button>
+        {picking && (
+          <div className="template-menu">
+            <div className="template-title">Start with a template</div>
+            {TEMPLATES.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => {
+                  createDoc(t.build());
+                  setPicking(false);
+                }}
+              >
+                <strong>{t.name}</strong>
+                <span>{t.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
