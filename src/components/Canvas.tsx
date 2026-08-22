@@ -53,6 +53,21 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
     return { x: (e.clientX - rect.left - pan.x) / zoom, y: (e.clientY - rect.top - pan.y) / zoom };
   }, [svgRef]);
 
+  const onMouseMove = useCallback((e: React.MouseEvent) => {
+    // Track cursor even when idle so paste can land where the user is looking.
+    if (!svgRef.current) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const { pan, zoom } = useStore.getState();
+    useStore.setState({
+      cursorWorld: {
+        x: (e.clientX - rect.left - pan.x) / zoom,
+        y: (e.clientY - rect.top - pan.y) / zoom,
+        onCanvas:
+          e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom,
+      },
+    });
+  }, [svgRef]);
+
   const onWheel = (e: React.WheelEvent) => {
     const { pan, zoom, setPan, setZoom } = useStore.getState();
     if (e.ctrlKey || e.metaKey) {
@@ -349,6 +364,28 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
         e.preventDefault();
         s.undo();
       }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "c" || e.key === "x")) {
+        s.copySelected(e.key === "x");
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "v") {
+        s.pasteClipboard();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "d") {
+        e.preventDefault();
+        s.copySelected(false);
+        s.pasteClipboard();
+        return;
+      }
+      if (e.key.startsWith("Arrow") && s.selectedIds.length) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 2;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        s.moveSelected(dx, dy);
+        return;
+      }
       if ((e.key === "Backspace" || e.key === "Delete") && s.selectedId) s.deleteSelected();
       if ((e.key === "v") && !panDrag.current.space) s.setTool("select");
       if (e.key === "d") s.setTool("draw");
@@ -382,6 +419,7 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       onPointerUp={onPointerUp}
       onWheel={onWheel}
       onDoubleClick={onDoubleClick}
+      onMouseMove={onMouseMove}
     />
   );
 }

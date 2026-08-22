@@ -66,6 +66,8 @@ export default function Toolbar({
   const selectedIds = useStore((s) => s.selectedIds);
   const arrangeSelected = useStore((s) => s.arrangeSelected);
   const elements = useStore((s) => s.elements);
+  const saveToFile = useStore((s) => s.saveToFile);
+  const loadFromFile = useStore((s) => s.loadFromFile);
 
   const selected = elements.find((e) => e.id === selectedId);
   const selShape = selected && "kind" in selected ? selected : undefined;
@@ -195,6 +197,20 @@ export default function Toolbar({
         <div className="exports">
           <button onClick={onExportPNG}>Export PNG</button>
           <button onClick={onExportSVG}>Export SVG</button>
+          <button onClick={saveToFile}>Save file</button>
+          <label className="file-open">
+            Open file
+            <input
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) loadFromFile(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
         </div>
       </section>
 

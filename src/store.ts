@@ -3,6 +3,13 @@ import type { BoxShape, Element, ShapeKind, TextStyle } from "./engine/types";
 import { isArrow, isBox } from "./engine/types";
 import { bounds } from "./engine/geometry";
 
+export interface SketchFile {
+  app: "sketchflow";
+  version: 1;
+  name: string;
+  elements: Element[];
+}
+
 export type Tool = "select" | "draw" | "arrow";
 
 export interface DocMeta {
@@ -24,6 +31,10 @@ interface Store {
   recognition: { kind: ShapeKind; box: { x: number; y: number; w: number; h: number }; points: [number, number][] } | null;
   pan: { x: number; y: number };
   zoom: number;
+  /** last cursor position in world coords, for paste placement */
+  cursorWorld: { x: number; y: number; onCanvas: boolean };
+  /** consecutive pastes cascade so they don't stack invisibly */
+  pasteCount: number;
   editingId: string | null;
   setPan: (pan: { x: number; y: number }) => void;
   setZoom: (zoom: number) => void;
@@ -45,6 +56,10 @@ interface Store {
   deleteSelected: () => void;
   beginHistory: () => void;
   undo: () => void;
+  copySelected: (cut: boolean) => void;
+  pasteClipboard: () => void;
+  saveToFile: () => void;
+  loadFromFile: (file: File) => void;
   arrangeSelected: (mode: "left" | "center" | "right" | "top" | "middle" | "bottom" | "distribute-x" | "distribute-y") => void;
   switchDoc: (id: string) => void;
   createDoc: () => void;
@@ -56,6 +71,14 @@ let nextId = 1;
 export const genId = () => `el-${nextId++}`;
 export const genSeed = () => Math.floor(Math.random() * 2 ** 31);
 const genDocId = () => `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+let clipboard: Element[] = [];
+
+function translateClone(e: Element, dx: number, dy: number): Element {
+  if (isBox(e)) return { ...e, x: e.x + dx, y: e.y + dy };
+  if (isArrow(e)) return { ...e, start: { x: e.start.x + dx, y: e.start.y + dy }, end: { x: e.end.x + dx, y: e.end.y + dy } };
+  return { ...e, points: e.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
+}
 
 const INDEX_KEY = "sketchflow-index";
 const LEGACY_KEY = "sketchflow-doc";
@@ -179,8 +202,10 @@ export const useStore = create<Store>((set, get) => {
     preview: null,
     arrowPreview: null,
     recognition: null,
-    pan: docData.get(activeDocId)?.pan ?? { x: 0, y: 0 },
-    zoom: docData.get(activeDocId)?.zoom ?? 1,
+  pan: docData.get(activeDocId)?.pan ?? { x: 0, y: 0 },
+  zoom: docData.get(activeDocId)?.zoom ?? 1,
+  cursorWorld: { x: 0, y: 0, onCanvas: false },
+  pasteCount: 0,
     editingId: null,
 
     setPan: (pan) => {
@@ -338,6 +363,114 @@ export const useStore = create<Store>((set, get) => {
       }),
 
     beginHistory: () => set((s) => ({ history: [...s.history.slice(-50), s.elements] })),
+
+    copySelected: (cut) =>
+      set((s): Partial<Store> => {
+        if (!s.selectedIds.length) return {};
+        const ids = new Set(s.selectedIds);
+        clipboard = s.elements.filter(
+          (e) => ids.has(e.id) || (isArrow(e) && (ids.has(e.startShapeId ?? "") || ids.has(e.endShapeId ?? "")))
+        );
+        if (cut) get().deleteSelected();
+        return { pasteCount: 0 };
+      }),
+
+    pasteClipboard: () =>
+      set((s) => {
+        if (!clipboard.length) return {};
+        const idMap = new Map<string, string>();
+        const clones = clipboard.map((e) => {
+          const id = genId();
+          idMap.set(e.id, id);
+          const clone = structuredClone(e);
+          clone.id = id;
+          clone.seed = genSeed();
+          if ("startShapeId" in clone) clone.startShapeId = undefined;
+          if ("endShapeId" in clone) clone.endShapeId = undefined;
+          if ("startAnchor" in clone) delete clone.startAnchor;
+          if ("endAnchor" in clone) delete clone.endAnchor;
+          return clone as Element;
+        });
+        for (let i = 0; i < clones.length; i++) {
+          const original = clipboard[i];
+          if (!isArrow(original)) continue;
+          const clone = clones[i];
+          if (original.startShapeId && idMap.has(original.startShapeId)) {
+            (clone as Element & { startShapeId?: string }).startShapeId = idMap.get(original.startShapeId);
+            (clone as Element & { startAnchor?: { x: number; y: number } }).startAnchor = original.startAnchor;
+          }
+          if (original.endShapeId && idMap.has(original.endShapeId)) {
+            (clone as Element & { endShapeId?: string }).endShapeId = idMap.get(original.endShapeId);
+            (clone as Element & { endAnchor?: { x: number; y: number } }).endAnchor = original.endAnchor;
+          }
+        }
+        // Paste placement: under the cursor when it's over the canvas,
+        // otherwise at the viewport center. Consecutive pastes cascade so
+        // they don't stack invisibly on top of each other.
+        const cascade = (s.pasteCount % 5) * 24;
+        let dx: number;
+        let dy: number;
+        if (s.cursorWorld.onCanvas) {
+          dx = s.cursorWorld.x + cascade;
+          dy = s.cursorWorld.y + cascade;
+        } else {
+          dx = -s.pan.x / s.zoom + cascade;
+          dy = -s.pan.y / s.zoom + cascade;
+        }
+        // center the pasted group on the target point
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const c of clones) {
+          const r = bounds(c);
+          minX = Math.min(minX, r.x); minY = Math.min(minY, r.y);
+          maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h);
+        }
+        const anchorX = dx - (minX + maxX) / 2;
+        const anchorY = dy - (minY + maxY) / 2;
+        const elements = [...s.elements, ...clones.map((c) => translateClone(c, anchorX, anchorY))];
+        persistDoc(s.activeDocId, { elements, pan: s.pan, zoom: s.zoom });
+        return {
+          elements,
+          history: [...s.history.slice(-50), s.elements],
+          selectedIds: clones.map((c) => c.id),
+          selectedId: clones.at(-1)?.id ?? null,
+          pasteCount: s.pasteCount + 1,
+        };
+      }),
+
+    saveToFile: () => {
+      const s = get();
+      const active = s.docs.find((d) => d.id === s.activeDocId);
+      const file: SketchFile = { app: "sketchflow", version: 1, name: active?.name ?? "sketch", elements: s.elements };
+      const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(active?.name ?? "sketch").replace(/\s+/g, "-").toLowerCase()}.sketchflow.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    loadFromFile: (file) => {
+      file
+        .text()
+        .then((text) => {
+          const parsed = JSON.parse(text) as SketchFile;
+          if (parsed.app !== "sketchflow" || !Array.isArray(parsed.elements)) throw new Error("not a sketchflow file");
+          for (const el of parsed.elements) {
+            const m = /^el-(\d+)$/.exec(el.id);
+            if (m) nextId = Math.max(nextId, parseInt(m[1]) + 1);
+          }
+          set((s) => ({
+            elements: parsed.elements,
+            history: [...s.history.slice(-50), s.elements],
+            selectedIds: [],
+            selectedId: null,
+            tool: "select",
+          }));
+          persistDoc(get().activeDocId, { elements: parsed.elements, pan: get().pan, zoom: get().zoom });
+        })
+        .catch((error) => window.alert(`Could not load file: ${error.message}`));
+    },
 
     undo: () =>
       set((s) => {
