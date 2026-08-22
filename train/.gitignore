@@ -1,0 +1,5 @@
+*
+!.gitignore
+!download.mjs
+!prepare.mjs
+!train.mjs

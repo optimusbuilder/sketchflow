@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useStore, genId, genSeed } from "../store";
 import { recognize } from "../engine/recognize";
+import { recognizeWithModel } from "../engine/modelRecognizer";
 import { anchorForPoint, arrowRoute, boundaryBetween, bounds, hitTest, nearArrow, nearArrowMiddle, shapeAt } from "../engine/geometry";
 import type { Arrow, BoxShape, Element } from "../engine/types";
 import { isArrow, isBox } from "../engine/types";
@@ -295,6 +296,19 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       if (tool === "draw") {
         const r = recognize(pts);
         const points = pts.map((p) => [p.x, p.y] as [number, number]);
+        if (r.kind === "freehand" && r.confidence < 0.5) {
+          // Heuristics are unsure — give the Quick, Draw! model a chance.
+          recognizeWithModel(points).then((prediction) => {
+            if (!prediction) return;
+            // recompute bbox from points for the suggestion preview
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const [x, y] of points) {
+              minX = Math.min(minX, x); minY = Math.min(minY, y);
+              maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+            }
+            suggestRecognition({ kind: prediction.kind, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY }, points });
+          });
+        }
         if (r.kind === "freehand") {
           add({ id: genId(), points, seed: genSeed() });
         } else {
