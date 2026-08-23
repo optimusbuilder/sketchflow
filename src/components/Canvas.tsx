@@ -46,6 +46,8 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
     active: false,
     last: { x: 0, y: 0 },
   });
+  const touchPoints = useRef(new Map<number, Pt>());
+  const pinch = useRef<{ distance: number; center: Pt; pan: Pt; zoom: number } | null>(null);
 
   const getPt = useCallback((e: React.PointerEvent): Pt => {
     const rect = svgRef.current!.getBoundingClientRect();
@@ -102,6 +104,31 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
     const p = getPt(e);
     const { tool, elements, select, beginHistory } = useStore.getState();
 
+    if (e.pointerType === "touch") {
+      touchPoints.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPoints.current.size === 2) {
+        const [a, b] = [...touchPoints.current.values()];
+        const { pan, zoom } = useStore.getState();
+        const rect = svgRef.current!.getBoundingClientRect();
+        pinch.current = {
+          distance: Math.max(1, distance(a, b)),
+          center: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
+          pan: { ...pan },
+          zoom,
+        };
+        // A second finger changes the gesture from editing to navigation.
+        drawing.current = null;
+        arrowDraft.current = null;
+        dragStart.current = null;
+        marquee.current = null;
+        useStore.setState({ preview: null, arrowPreview: null });
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+
     // middle-mouse or space+drag pans
     if (e.button === 1 || panDrag.current.space) {
       panDrag.current.active = true;
@@ -151,7 +178,6 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       return;
     }
 
-    (e.target as unknown as { setPointerCapture: (id: number) => void }).setPointerCapture(e.pointerId);
     if (tool === "arrow") {
       const startShape = shapeAt(elements.filter(isBox), p.x, p.y);
       arrowDraft.current = {
@@ -169,6 +195,26 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch") {
+      touchPoints.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const gesture = pinch.current;
+      if (gesture && touchPoints.current.size === 2) {
+        const [a, b] = [...touchPoints.current.values()];
+        const rect = svgRef.current!.getBoundingClientRect();
+        const center = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
+        const nextZoom = Math.min(4, Math.max(0.25, gesture.zoom * distance(a, b) / gesture.distance));
+        const worldAtCenter = {
+          x: (gesture.center.x - gesture.pan.x) / gesture.zoom,
+          y: (gesture.center.y - gesture.pan.y) / gesture.zoom,
+        };
+        useStore.getState().setZoom(nextZoom);
+        useStore.getState().setPan({
+          x: center.x - worldAtCenter.x * nextZoom,
+          y: center.y - worldAtCenter.y * nextZoom,
+        });
+        return;
+      }
+    }
     const p = getPt(e);
     const { updateElement, moveSelected } = useStore.getState();
 
@@ -271,6 +317,13 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch") {
+      touchPoints.current.delete(e.pointerId);
+      if (pinch.current) {
+        if (touchPoints.current.size < 2) pinch.current = null;
+        return;
+      }
+    }
     panDrag.current.active = false;
     const { add, tool, suggestRecognition } = useStore.getState();
     if (endpointDrag.current) {
@@ -417,6 +470,7 @@ export default function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGEleme
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
       onWheel={onWheel}
       onDoubleClick={onDoubleClick}
       onMouseMove={onMouseMove}

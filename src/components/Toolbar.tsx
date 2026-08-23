@@ -62,6 +62,8 @@ export default function Toolbar({
   const stamp = useStore((s) => s.stamp);
   const setFill = useStore((s) => s.setFill);
   const setTextStyle = useStore((s) => s.setTextStyle);
+  const beginEdit = useStore((s) => s.beginEdit);
+  const deleteSelected = useStore((s) => s.deleteSelected);
   const selectedId = useStore((s) => s.selectedId);
   const selectedIds = useStore((s) => s.selectedIds);
   const arrangeSelected = useStore((s) => s.arrangeSelected);
@@ -140,6 +142,14 @@ export default function Toolbar({
             <button onClick={() => arrangeSelected("distribute-x")} title="Distribute horizontally">⇄</button>
             <button onClick={() => arrangeSelected("distribute-y")} title="Distribute vertically">⇅</button>
           </div>
+        </section>
+      )}
+
+      {selectedId && (
+        <section className="mobile-selection-actions">
+          <div className="section-title">Selection</div>
+          {hasShape && <button onClick={() => beginEdit(selectedId)}>Label</button>}
+          <button onClick={deleteSelected}>Delete</button>
         </section>
       )}
 

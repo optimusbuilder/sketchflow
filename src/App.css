@@ -370,6 +370,49 @@ section.disabled { opacity: 0.35; pointer-events: none; }
 }
 .file-open:hover { border-color: var(--accent); }
 
+/* Tablets and phones keep the canvas primary: controls become a scrollable dock. */
+@media (max-width: 900px) {
+  .app { flex-direction: column; height: 100dvh; }
+  .studio-main { min-height: 0; }
+  .toolbar {
+    order: 2;
+    width: 100%;
+    min-height: 72px;
+    max-height: 132px;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    border-right: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+  }
+  .toolbar .logo, .toolbar .hint, .section-title { display: none; }
+  .toolbar section { flex: 0 0 auto; flex-direction: row; align-items: center; }
+  .toolbar button, .file-open { min-height: 44px; padding: 8px 12px; }
+  .tools, .sizes, .styles, .colors, .arrange, .exports { flex-wrap: nowrap; }
+  .shapes { display: flex; }
+  .shapes button { min-width: 44px; padding: 4px 0; }
+  .colors .swatch { min-width: 30px; height: 30px; min-height: 30px; }
+  .toolbar select { min-height: 44px; }
+  .exports { flex-direction: row; }
+  .docbar { padding-left: 6px; }
+  .doc-name { min-height: 40px; }
+  .recognition-prompt { max-width: calc(100% - 20px); white-space: normal; }
+}
+
+@media (max-width: 520px) {
+  .docbar { gap: 2px; padding: 4px 4px 0; }
+  .doc-name { max-width: 100px; padding: 5px 8px; }
+  .doc-close { padding: 2px 5px !important; }
+  .doc-add { padding: 4px 10px !important; margin-left: 4px !important; }
+  .toolbar { gap: 8px; }
+  .toolbar button, .file-open { padding: 8px 10px; }
+  .template-menu { position: fixed; top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); left: 8px; right: 8px; min-width: 0; }
+}
+
 .new-sketch-wrap { position: relative; display: flex; align-items: center; }
 .template-menu {
   position: absolute;
