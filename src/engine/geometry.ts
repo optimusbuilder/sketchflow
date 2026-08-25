@@ -135,23 +135,22 @@ export interface ArrowRoute {
 export function arrowRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
   const start = arrowEndpoint(arrow, "start", shapes);
   const end = arrowEndpoint(arrow, "end", shapes);
+  const directRoute = defaultArrowRoute(start, end, arrow.bend);
 
-  // Smart routing: when the user hasn't placed a manual bend and the direct
-  // elbow would cut through another shape, ask the A* router for a detour.
+  // Smart routing only applies when the elbow we would otherwise draw crosses
+  // an obstacle. Checking the unused alternate elbow caused clear arrows to
+  // take an unnecessary detour, or fall back through the obstacle.
   if (arrow.bend === undefined && shapes.length > (arrow.startShapeId ? 2 : 0)) {
-    const midX = (start.x + end.x) / 2;
-    const blocked =
-      crossesShape(start.x, start.y, midX, start.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
-      crossesShape(midX, start.y, midX, end.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
-      crossesShape(midX, end.y, end.x, end.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
-      crossesShape(start.x, start.y, start.x, end.y, shapes, arrow.startShapeId, arrow.endShapeId) ||
-      crossesShape(start.x, end.y, end.x, end.y, shapes, arrow.startShapeId, arrow.endShapeId);
+    const blocked = directRoute.points.slice(0, -1).some((point, index) =>
+      crossesShape(point.x, point.y, directRoute.points[index + 1].x, directRoute.points[index + 1].y, shapes, arrow.startShapeId, arrow.endShapeId)
+    );
     if (blocked) {
       const routed = findRoute(start, end, shapes, { skipFromId: arrow.startShapeId, skipToId: arrow.endShapeId });
-      if (routed && routed.length >= 2) {
+      if (routed) {
+        const points = [start, ...routed, end];
         return {
-          points: [start, ...routed, end],
-          dragSegment: Math.max(1, Math.floor(routed.length / 2)),
+          points,
+          dragSegment: Math.min(Math.max(0, Math.floor(routed.length / 2)), points.length - 2),
           bendAxis: "y",
           bend: 0,
           smartRoute: routed,
@@ -160,6 +159,10 @@ export function arrowRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
     }
   }
 
+  return directRoute;
+}
+
+function defaultArrowRoute(start: { x: number; y: number }, end: { x: number; y: number }, bend?: number): ArrowRoute {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
 
@@ -167,46 +170,46 @@ export function arrowRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
     if (Math.abs(dy) < 24) {
       // Aligned shapes need a real dogleg: the old 4-point route collapsed to
       // a straight line. Drag the long horizontal segment up/down to reroute.
-      const bend = arrow.bend ?? 80;
+      const effectiveBend = bend ?? 80;
       const mx = (start.x + end.x) / 2;
-      const y = start.y + bend;
+      const y = start.y + effectiveBend;
       return {
         points: [start, { x: mx, y: start.y }, { x: mx, y }, { x: end.x, y }, end],
         dragSegment: 2,
         bendAxis: "y",
-        bend,
+        bend: effectiveBend,
       };
     }
     // Horizontal run: the vertical jog moves left/right.
-    const bend = arrow.bend ?? 0;
-    const mx = (start.x + end.x) / 2 + bend;
+    const effectiveBend = bend ?? 0;
+    const mx = (start.x + end.x) / 2 + effectiveBend;
     return {
       points: [start, { x: mx, y: start.y }, { x: mx, y: end.y }, end],
       dragSegment: 1,
       bendAxis: "x",
-      bend,
+      bend: effectiveBend,
     };
   }
   if (Math.abs(dx) < 24) {
     // Vertical equivalent: drag the long vertical segment left/right.
-    const bend = arrow.bend ?? 80;
+    const effectiveBend = bend ?? 80;
     const my = (start.y + end.y) / 2;
-    const x = start.x + bend;
+    const x = start.x + effectiveBend;
     return {
       points: [start, { x: start.x, y: my }, { x, y: my }, { x, y: end.y }, end],
       dragSegment: 2,
       bendAxis: "x",
-      bend,
+      bend: effectiveBend,
     };
   }
   // Vertical run: the horizontal jog moves up/down.
-  const bend = arrow.bend ?? 0;
-  const my = (start.y + end.y) / 2 + bend;
+  const effectiveBend = bend ?? 0;
+  const my = (start.y + end.y) / 2 + effectiveBend;
   return {
     points: [start, { x: start.x, y: my }, { x: end.x, y: my }, end],
     dragSegment: 1,
     bendAxis: "y",
-    bend,
+    bend: effectiveBend,
   };
 }
 
