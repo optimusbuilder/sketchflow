@@ -1,4 +1,6 @@
 export type ShapeKind =
+  /** bare text, no outline */
+  | "text"
   | "rect"
   | "rounded-rect"
   | "ellipse"
@@ -36,17 +38,23 @@ export interface BoxShape {
   w: number;
   h: number;
   seed: number;
-  /** css color, or undefined for the default tint */
+  /** css color, or undefined for no fill */
   fill?: string;
+  /** outline and text color, or undefined for the default ink */
+  stroke?: string;
   /** label text */
   text?: string;
   /** text styling */
   textStyle?: TextStyle;
 }
 
+/** x, y, and pen pressure when the device reports it */
+export type InkPoint = [number, number, number?];
+
 export interface Freehand {
   id: string;
-  points: [number, number][];
+  points: InkPoint[];
+  stroke?: string;
   seed: number;
 }
 
@@ -60,6 +68,9 @@ export interface Arrow {
   startAnchor?: { x: number; y: number };
   endAnchor?: { x: number; y: number };
   label?: string;
+  stroke?: string;
+  /** "straight" for a plain line; undefined for the older elbow routing */
+  style?: "straight";
   /** perpendicular offset of the elbow's middle segment */
   bend?: number;
   seed: number;

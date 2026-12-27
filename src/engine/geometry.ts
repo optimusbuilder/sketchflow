@@ -1,4 +1,4 @@
-import type { Arrow, BoxShape, Element, Freehand } from "./types";
+import type { Arrow, BoxShape, Element, Freehand, InkPoint, ShapeKind } from "./types";
 import { isArrow, isBox } from "./types";
 import { findRoute } from "./router";
 
@@ -34,19 +34,26 @@ export function bounds(e: Element): { x: number; y: number; w: number; h: number
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
+/** Kinds whose bounding-box corners are empty; the rest are hit as plain boxes. */
+const SLANTED = new Set<ShapeKind>(["ellipse", "diamond", "triangle", "triangle-down", "star", "cross", "bolt", "heart"]);
+
 export function hitTest(e: Element, px: number, py: number, pad = 6): boolean {
   if (isBox(e)) {
     const inOuter =
       px >= e.x - pad && px <= e.x + e.w + pad && py >= e.y - pad && py <= e.y + e.h + pad;
     if (!inOuter) return false;
-    if (e.kind === "rect") return true;
+    if (!SLANTED.has(e.kind)) return true;
     const nx = (px - (e.x + e.w / 2)) / (e.w / 2);
     const ny = (py - (e.y + e.h / 2)) / (e.h / 2);
     if (e.kind === "ellipse") return nx * nx + ny * ny <= 1.1;
     return Math.abs(nx) + Math.abs(ny) <= 1.15;
   }
+  if (isArrow(e)) return distToSeg({ x: px, y: py }, e.start, e.end) <= pad;
+  // Ink is hit on the line itself, so a big loop doesn't swallow what's inside.
   const b = bounds(e);
-  return px >= b.x - pad && px <= b.x + b.w + pad && py >= b.y - pad && py <= b.y + b.h + pad;
+  if (px < b.x - pad || px > b.x + b.w + pad || py < b.y - pad || py > b.y + b.h + pad) return false;
+  const pts = (e as Freehand).points.map(([x, y]) => ({ x, y }));
+  return pts.some((a, i) => distToSeg({ x: px, y: py }, a, pts[i + 1] ?? a) <= pad);
 }
 
 export function translate(e: Element, dx: number, dy: number): Element {
@@ -57,7 +64,7 @@ export function translate(e: Element, dx: number, dy: number): Element {
       start: { x: e.start.x + dx, y: e.start.y + dy },
       end: { x: e.end.x + dx, y: e.end.y + dy },
     };
-  return { ...(e as Freehand), points: (e as Freehand).points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
+  return { ...(e as Freehand), points: (e as Freehand).points.map(([x, y, pressure]): InkPoint => pressure === undefined ? [x + dx, y + dy] : [x + dx, y + dy, pressure]) };
 }
 
 // resolve an arrow endpoint that is attached to a shape:
@@ -112,9 +119,9 @@ export function boundaryBetween(shape: BoxShape, a: { x: number; y: number }, b:
   return { x: (inside.x + outside.x) / 2, y: (inside.y + outside.y) / 2 };
 }
 
-export function shapeAt(shapes: BoxShape[], x: number, y: number): BoxShape | undefined {
+export function shapeAt(shapes: BoxShape[], x: number, y: number, pad = 6): BoxShape | undefined {
   for (let i = shapes.length - 1; i >= 0; i--) {
-    if (hitTest(shapes[i], x, y)) return shapes[i];
+    if (hitTest(shapes[i], x, y, pad)) return shapes[i];
   }
   return undefined;
 }
@@ -131,8 +138,31 @@ export interface ArrowRoute {
   smartRoute?: { x: number; y: number }[];
 }
 
-/** Orthogonal (elbow) route for an arrow with an adjustable middle segment. */
+const ARROW_GAP = 7; // breathing room between an arrow and the box it touches
+
+/** A plain line that aims at the middle of unanchored shapes and stops just short of them. */
+function straightRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
+  const from = shapes.find((s) => s.id === arrow.startShapeId);
+  const to = shapes.find((s) => s.id === arrow.endShapeId);
+  const aim = (shape: BoxShape | undefined, anchor: { x: number; y: number } | undefined, raw: { x: number; y: number }) =>
+    shape ? { x: shape.x + shape.w * (anchor?.x ?? 0.5), y: shape.y + shape.h * (anchor?.y ?? 0.5) } : raw;
+  const a = aim(from, arrow.startAnchor, arrow.start);
+  const b = aim(to, arrow.endAnchor, arrow.end);
+  let start = from && hitTest(from, a.x, a.y, 0) ? boundaryBetween(from, a, b) : a;
+  let end = to && hitTest(to, b.x, b.y, 0) ? boundaryBetween(to, b, a) : b;
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (length > ARROW_GAP * 4) {
+    const gx = ((end.x - start.x) / length) * ARROW_GAP;
+    const gy = ((end.y - start.y) / length) * ARROW_GAP;
+    if (from) start = { x: start.x + gx, y: start.y + gy };
+    if (to) end = { x: end.x - gx, y: end.y - gy };
+  }
+  return { points: [start, end], dragSegment: 0, bendAxis: "y", bend: 0 };
+}
+
+/** The path an arrow follows: a straight line, or an elbow with an adjustable middle segment. */
 export function arrowRoute(arrow: Arrow, shapes: BoxShape[]): ArrowRoute {
+  if (arrow.style === "straight") return straightRoute(arrow, shapes);
   const start = arrowEndpoint(arrow, "start", shapes);
   const end = arrowEndpoint(arrow, "end", shapes);
   const directRoute = defaultArrowRoute(start, end, arrow.bend);
@@ -219,6 +249,16 @@ function distToSeg(p: { x: number; y: number }, a: { x: number; y: number }, b: 
   const len2 = abx * abx + aby * aby;
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2));
   return Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby));
+}
+
+/** What the pointer is on. Lines and ink win over the shapes they sit inside. */
+export function elementAt(elements: Element[], p: { x: number; y: number }, tol = 6): Element | undefined {
+  const shapes = elements.filter(isBox);
+  const top = [...elements].reverse();
+  return (
+    top.find((el) => (isArrow(el) ? nearArrow(el, shapes, p, tol) : !isBox(el) && hitTest(el, p.x, p.y, tol))) ??
+    top.find((el) => isBox(el) && hitTest(el, p.x, p.y, tol))
+  );
 }
 
 /** Is the pointer near the arrow's draggable middle segment? */

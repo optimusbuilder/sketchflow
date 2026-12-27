@@ -1,26 +1,24 @@
 # sketchflow
 
-Hand-drawn diagramming in your browser. Draw rough shapes — they snap into clean,
-print-style geometry. Wire them with elbow arrows, label them, fill them, and export.
+A plain page for jotting and quick diagrams while reading. Pencil strokes stay pencil
+strokes; boxes, arrows and text look hand-drawn.
 
-- Local-first: everything lives in your browser's storage, no account, no server
-- Shape recognition: scribble a box/circle/diamond/triangle/star and it snaps clean
-- 20 shape stamps, elbow arrows that follow shapes, text with font/style controls
-- Multiple sketches, per-sketch pan/zoom memory, undo, autosave
-- Export to PNG / SVG
-- Animated landing page showing the drawing process
+- **Pencil** (`P`): draw or write. Hold still at the end of a stroke to snap it: a loop
+  becomes a shape, a line becomes an arrow attached to whatever it touches
+- **Box** (`B`): click and type. `⌘`+arrow key adds a joined box in that direction
+  (`⇧` reverses the arrow), `Tab` adds another like the last one
+- **Text** (`T`), **arrow** (`A`), **eraser** (`E`), **select** (`V`)
+- `⌘V` drops copied text on the page; `⇧⌥C` copies the drawing as an image
+- Everything is saved in this browser's storage. "Save to file" makes a backup
 
-## Stack
-
-Vite + React + TypeScript + Zustand + Rough.js. Pure CSS animations on the landing page.
+The `?` button lists every shortcut.
 
 ## Dev
 
     npm install
-    npm run dev      # http://localhost:5174
+    npm run dev      # http://localhost:5173
     npm run build    # typecheck + production build to dist/
 
-## Deploy
-
-Static site (no backend) — deploys anywhere. On Vercel: import the repo, framework
-preset "Vite", done.
+Vite, React, TypeScript, Zustand, Rough.js, perfect-freehand. The handwriting font is
+[Excalifont](https://plus.excalidraw.com/excalifont) by Excalidraw (SIL OFL 1.1).
+It's a static site with no backend, so it deploys anywhere.

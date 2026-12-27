@@ -11,6 +11,7 @@
     "train": "node train/download.mjs && node train/train.mjs"
   },
   "dependencies": {
+    "perfect-freehand": "^1.2.3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "roughjs": "^4.6.6",

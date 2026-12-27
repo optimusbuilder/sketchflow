@@ -1,230 +1,125 @@
-import { useStore } from "../store";
+import type { ReactNode } from "react";
+import { useStore, type Tool } from "../store";
+import { INK, fontSizeOf } from "../engine/text";
 import type { ShapeKind } from "../engine/types";
+import { isArrow, isBox } from "../engine/types";
 
-const TOOLS = [
-  { id: "select", label: "Select", key: "V" },
-  { id: "draw", label: "Sketch", key: "D" },
-  { id: "arrow", label: "Arrow", key: "A" },
-] as const;
+const icon = (paths: ReactNode) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {paths}
+  </svg>
+);
 
-const SHAPES: { kind: ShapeKind; label: string }[] = [
-  { kind: "rect", label: "▭" },
-  { kind: "rounded-rect", label: "▢" },
-  { kind: "ellipse", label: "◯" },
-  { kind: "diamond", label: "◇" },
-  { kind: "triangle", label: "△" },
-  { kind: "triangle-down", label: "▽" },
-  { kind: "parallelogram", label: "▱" },
-  { kind: "trapezoid", label: "⏢" },
-  { kind: "pentagon", label: "⬠" },
-  { kind: "hexagon", label: "⬡" },
-  { kind: "octagon", label: "⯃" },
-  { kind: "star", label: "☆" },
-  { kind: "cylinder", label: "🛢" },
-  { kind: "cloud", label: "☁" },
-  { kind: "cross", label: "✚" },
-  { kind: "bolt", label: "⚡" },
-  { kind: "heart", label: "♥" },
-  { kind: "note", label: "📄" },
-  { kind: "bubble", label: "💬" },
-  { kind: "block-arrow", label: "➡" },
+const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
+  { id: "pen", label: "Pencil", key: "P", icon: icon(<path d="M4 20l1-5L16 4l4 4L9 19z M13.5 6.5l4 4" />) },
+  { id: "text", label: "Text", key: "T", icon: icon(<path d="M5 7V5h14v2 M12 5v14 M9 19h6" />) },
+  { id: "box", label: "Box", key: "B", icon: icon(<rect x="3.5" y="6" width="17" height="12" rx="3" />) },
+  { id: "arrow", label: "Arrow", key: "A", icon: icon(<path d="M5 19L19 5 M10 5h9v9" />) },
+  { id: "eraser", label: "Eraser", key: "E", icon: icon(<path d="M8 19l-4-4a1.5 1.5 0 010-2L13 4a1.5 1.5 0 012 0l5 5a1.5 1.5 0 010 2l-8 8z M9 8.5l7 7 M8 19h12" />) },
+  { id: "select", label: "Select", key: "V", icon: icon(<path d="M5 4l14 7-6 2-2 6z" />) },
 ];
 
-const COLORS: (string | undefined)[] = [
-  undefined,
-  "#bf616a",
-  "#d08770",
-  "#ebcb8b",
-  "#a3be8c",
-  "#88c0d0",
-  "#b48ead",
+const INKS: { label: string; value: string | undefined }[] = [
+  { label: "Pencil", value: undefined },
+  { label: "Red", value: "#c9433f" },
+  { label: "Blue", value: "#2f6fc1" },
+  { label: "Green", value: "#2f8a55" },
 ];
 
-const FONTS = [
-  { label: "Sans", value: "'Helvetica Neue', Arial, sans-serif" },
-  { label: "Serif", value: "Georgia, 'Times New Roman', serif" },
-  { label: "Mono", value: "'SF Mono', Menlo, monospace" },
-  { label: "Comic", value: "'Comic Sans MS', 'Segoe Print', cursive" },
+const KINDS: { kind: ShapeKind; label: string; icon: ReactNode }[] = [
+  { kind: "rounded-rect", label: "Box", icon: icon(<rect x="4" y="6" width="16" height="12" rx="3" />) },
+  { kind: "ellipse", label: "Oval", icon: icon(<ellipse cx="12" cy="12" rx="8.5" ry="6" />) },
+  { kind: "diamond", label: "Diamond", icon: icon(<path d="M12 4l8 8-8 8-8-8z" />) },
+  { kind: "cylinder", label: "Database", icon: icon(<path d="M5 7c0-4 14-4 14 0v10c0 4-14 4-14 0z M5 7c0 4 14 4 14 0" />) },
 ];
 
-const SIZES = [12, 14, 18, 24, 32];
+const SIZES = [
+  { label: "S", value: 18 },
+  { label: "M", value: 24 },
+  { label: "L", value: 36 },
+];
 
-export default function Toolbar({
-  onExportPNG,
-  onExportSVG,
-}: {
-  onExportPNG: () => void;
-  onExportSVG: () => void;
-}) {
+export default function Toolbar() {
   const tool = useStore((s) => s.tool);
+  const ink = useStore((s) => s.ink);
   const setTool = useStore((s) => s.setTool);
+  const setInk = useStore((s) => s.setInk);
   const undo = useStore((s) => s.undo);
-  const stamp = useStore((s) => s.stamp);
-  const setFill = useStore((s) => s.setFill);
-  const setTextStyle = useStore((s) => s.setTextStyle);
-  const beginEdit = useStore((s) => s.beginEdit);
-  const deleteSelected = useStore((s) => s.deleteSelected);
-  const selectedId = useStore((s) => s.selectedId);
-  const selectedIds = useStore((s) => s.selectedIds);
-  const arrangeSelected = useStore((s) => s.arrangeSelected);
-  const elements = useStore((s) => s.elements);
-  const saveToFile = useStore((s) => s.saveToFile);
-  const loadFromFile = useStore((s) => s.loadFromFile);
-
-  const selected = elements.find((e) => e.id === selectedId);
-  const selShape = selected && "kind" in selected ? selected : undefined;
-  const hasShape = !!selShape;
-  const ts = hasShape ? (selShape!.textStyle ?? {}) : {};
+  const canUndo = useStore((s) => s.history.length > 0);
 
   return (
-    <div className="toolbar">
-      <span className="logo">sketchflow</span>
+    <div className="toolbar" role="toolbar" aria-label="Drawing tools">
+      {TOOLS.map((t) => (
+        <button key={t.id} className={tool === t.id ? "active" : ""} aria-pressed={tool === t.id} aria-label={t.label} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
+          {t.icon}
+        </button>
+      ))}
+      <i />
+      {INKS.map((c) => (
+        <button key={c.label} className={`ink${ink === c.value ? " active" : ""}`} aria-pressed={ink === c.value} aria-label={`${c.label} ink`} title={c.label} onClick={() => setInk(c.value)}>
+          <span style={{ background: c.value ?? INK }} />
+        </button>
+      ))}
+      <i />
+      <button aria-label="Undo" title="Undo — ⌘Z" disabled={!canUndo} onClick={undo}>
+        {icon(<path d="M9 7L4 12l5 5 M4 12h10a5 5 0 010 10h-2" transform="translate(0 -3)" />)}
+      </button>
+    </div>
+  );
+}
 
-      <section>
-        <div className="section-title">Tools</div>
-        <div className="tools">
-          {TOOLS.map((t) => (
-            <button
-              key={t.id}
-              className={tool === t.id ? "active" : ""}
-              onClick={() => setTool(t.id)}
-              title={`${t.label} (${t.key})`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </section>
+/** Only what applies to the current selection, only while there is one. */
+export function SelectionBar() {
+  const elements = useStore((s) => s.elements);
+  const selectedIds = useStore((s) => s.selectedIds);
+  const editingId = useStore((s) => s.editingId);
+  const { restyleSelected, updateArrows, arrangeSelected, beginEdit, remove } = useStore.getState();
+  const selected = elements.filter((e) => selectedIds.includes(e.id));
+  if (!selected.length || editingId) return null;
 
-      <section>
-        <div className="section-title">Shapes</div>
-        <div className="shapes">
-          {SHAPES.map((s) => (
-            <button
-              key={s.kind}
-              onClick={() => {
-                setTool("select");
-                stamp(s.kind, window.innerWidth / 2 - 100, window.innerHeight / 2);
-              }}
-              title={`Add ${s.kind}`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </section>
+  const boxes = selected.filter(isBox);
+  const arrows = selected.filter(isArrow);
+  const outlined = boxes.filter((b) => b.kind !== "text");
+  const lined = selected.length - arrows.length;
 
-      <section className={hasShape ? "" : "disabled"}>
-        <div className="section-title">Fill</div>
-        <div className="colors">
-          {COLORS.map((c, i) => (
-            <button
-              key={i}
-              className={c === undefined && !selShape?.fill ? "swatch active-swatch" : "swatch"}
-              style={{ background: c ?? "repeating-linear-gradient(45deg,#ccc 0 3px,#fff 3px 6px)" }}
-              onClick={() => setFill(c)}
-              title={c ? "Fill" : "No fill"}
-            />
-          ))}
-        </div>
-      </section>
-
-      {selectedIds.length >= 2 && (
-        <section>
-          <div className="section-title">Arrange ({selectedIds.length})</div>
-          <div className="arrange">
-            <button onClick={() => arrangeSelected("left")} title="Align left">⇤</button>
-            <button onClick={() => arrangeSelected("center")} title="Align center">↔</button>
-            <button onClick={() => arrangeSelected("right")} title="Align right">⇥</button>
-            <button onClick={() => arrangeSelected("top")} title="Align top">⇡</button>
-            <button onClick={() => arrangeSelected("middle")} title="Align middle">↕</button>
-            <button onClick={() => arrangeSelected("bottom")} title="Align bottom">⇣</button>
-            <button onClick={() => arrangeSelected("distribute-x")} title="Distribute horizontally">⇄</button>
-            <button onClick={() => arrangeSelected("distribute-y")} title="Distribute vertically">⇅</button>
-          </div>
-        </section>
+  return (
+    <div className="toolbar selection-bar" role="toolbar" aria-label="Selection">
+      {outlined.length > 0 && KINDS.map((k) => (
+        <button key={k.kind} className={outlined.every((b) => b.kind === k.kind) ? "active" : ""} aria-label={k.label} title={k.label} onClick={() => restyleSelected({ kind: k.kind })}>
+          {k.icon}
+        </button>
+      ))}
+      {boxes.length > 0 && SIZES.map((s) => (
+        <button key={s.value} className={boxes.every((b) => fontSizeOf(b.textStyle) === s.value) ? "active" : ""} aria-label={`Text size ${s.label}`} title={`Text size ${s.label}`} onClick={() => restyleSelected({ fontSize: s.value })}>
+          {s.label}
+        </button>
+      ))}
+      {arrows.length > 0 && (
+        <>
+          <button
+            onClick={() => updateArrows((a) => ({ ...a, bend: undefined, start: a.end, end: a.start, startShapeId: a.endShapeId, endShapeId: a.startShapeId, startAnchor: a.endAnchor, endAnchor: a.startAnchor }))}
+          >
+            Flip
+          </button>
+          <button onClick={() => { const straight = arrows.every((a) => a.style === "straight"); updateArrows((a) => ({ ...a, bend: undefined, style: straight ? undefined : "straight" })); }}>
+            {arrows.every((a) => a.style === "straight") ? "Elbow" : "Straight"}
+          </button>
+        </>
       )}
-
-      {selectedId && (
-        <section className="mobile-selection-actions">
-          <div className="section-title">Selection</div>
-          {hasShape && <button onClick={() => beginEdit(selectedId)}>Label</button>}
-          <button onClick={deleteSelected}>Delete</button>
-        </section>
+      {lined > 1 && (
+        <>
+          <button title="Line up in a row" onClick={() => arrangeSelected("middle")}>Row</button>
+          <button title="Line up in a column" onClick={() => arrangeSelected("center")}>Column</button>
+        </>
       )}
-
-      <section className={hasShape ? "" : "disabled"}>
-        <div className="section-title">Text</div>
-        <select
-          value={ts.fontFamily ?? FONTS[0].value}
-          onChange={(e) => setTextStyle({ fontFamily: e.target.value })}
-        >
-          {FONTS.map((f) => (
-            <option key={f.label} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </select>
-        <div className="sizes">
-          {SIZES.map((size) => (
-            <button
-              key={size}
-              className={(ts.fontSize ?? 14) === size ? "active" : ""}
-              onClick={() => setTextStyle({ fontSize: size })}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-        <div className="styles">
-          <button
-            className={ts.bold ? "active" : ""}
-            onClick={() => setTextStyle({ bold: !ts.bold })}
-            title="Bold"
-          >
-            <b>B</b>
-          </button>
-          <button
-            className={ts.italic ? "active" : ""}
-            onClick={() => setTextStyle({ italic: !ts.italic })}
-            title="Italic"
-          >
-            <i>I</i>
-          </button>
-          <button
-            className={ts.underline ? "active" : ""}
-            onClick={() => setTextStyle({ underline: !ts.underline })}
-            title="Underline"
-          >
-            <u>U</u>
-          </button>
-        </div>
-      </section>
-
-      <section>
-        <div className="section-title">Document</div>
-        <button onClick={undo} title="Undo (Ctrl+Z)">Undo</button>
-        <div className="exports">
-          <button onClick={onExportPNG}>Export PNG</button>
-          <button onClick={onExportSVG}>Export SVG</button>
-          <button onClick={saveToFile}>Save file</button>
-          <label className="file-open">
-            Open file
-            <input
-              type="file"
-              accept=".json,application/json"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) loadFromFile(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-        </div>
-      </section>
-
-      <span className="hint">draw a rough shape — it snaps · V select · D draw · A arrow · double-click to label</span>
+      {lined > 2 && (
+        <>
+          <button title="Even gaps, left to right" onClick={() => arrangeSelected("distribute-x")}>Space ↔</button>
+          <button title="Even gaps, top to bottom" onClick={() => arrangeSelected("distribute-y")}>Space ↕</button>
+        </>
+      )}
+      {selected.length === 1 && (boxes.length === 1 || arrows.length === 1) && <button onClick={() => beginEdit(selected[0].id)}>Label</button>}
+      <button onClick={() => remove(selectedIds)}>Delete</button>
     </div>
   );
 }
