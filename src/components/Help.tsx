@@ -5,6 +5,7 @@ const ROWS: [string, string][] = [
   ["C", "new database cylinder, the same way"],
   ["T", "new text at the cursor"],
   ["P A E V", "pencil, arrow, eraser, select"],
+  ["click a box", "selects it, even with the pencil; double-click edits its label"],
   ["hold still", "at the end of a pencil line: loop → shape, line → arrow"],
   ["⌘ + ←↑↓→", "new box joined to the selected one (add ⇧ to point the arrow back)"],
   ["Tab", "another box like the last one"],

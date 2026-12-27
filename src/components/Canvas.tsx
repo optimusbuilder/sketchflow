@@ -30,6 +30,8 @@ type Gesture =
   | { type: "marquee"; from: Pt };
 
 const HOLD_MS = 500;
+/** A tap this soon after a stroke is still writing: the dot on an i, a full stop. */
+const WRITING_MS = 1200;
 const TOOL_KEYS: Record<string, Tool> = { p: "pen", d: "pen", a: "arrow", e: "eraser", v: "select" };
 const ARROW_KEYS: Record<string, Direction> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 const PASTE_TYPE = "application/x-sketchflow";
@@ -54,6 +56,7 @@ export default function Canvas() {
   const gesture = useRef<Gesture | null>(null);
   const hold = useRef<{ at: Pt; timer: ReturnType<typeof setTimeout> | undefined }>({ at: { x: 0, y: 0 }, timer: undefined });
   const space = useRef(false);
+  const lastInk = useRef(-Infinity);
   /** box or text started from the keyboard; a click while it's still blank places it there instead */
   const dropped = useRef<string | null>(null);
   const touches = useRef(new Map<number, Pt>());
@@ -192,6 +195,14 @@ export default function Canvas() {
     const { tool, elements, zoom, ink, selectedIds, select, toggleSelect } = useStore.getState();
     const shapes = elements.filter(isBox);
 
+    // handles work whenever they're showing, in the pencil too
+    const only = selectedIds.length === 1 ? elements.find((el) => el.id === selectedIds[0]) : undefined;
+    const corner = wasEditing || (tool !== "select" && tool !== "pen") ? null : cornerAt(only, p, 8 / zoom);
+    if (corner) {
+      gesture.current = { type: "resize", corner, orig: only as BoxShape, recorded: false };
+      return;
+    }
+
     if (tool === "pen") {
       if (selectedIds.length) select([]);
       gesture.current = { type: "ink", points: [inkPoint(e)], snapped: null };
@@ -211,12 +222,6 @@ export default function Canvas() {
       };
     } else {
       const tol = 8 / zoom;
-      const only = selectedIds.length === 1 ? elements.find((el) => el.id === selectedIds[0]) : undefined;
-      const corner = wasEditing ? null : cornerAt(only, p, tol);
-      if (corner) {
-        gesture.current = { type: "resize", corner, orig: only as BoxShape, recorded: false };
-        return;
-      }
       const hit = elementAt(elements, p, tol);
       if (e.shiftKey && hit) return toggleSelect(hit.id);
 
@@ -407,8 +412,19 @@ export default function Canvas() {
     const { add, addAndEdit, beginEdit, elements, ink, select, selectedIds } = useStore.getState();
 
     if (g.type === "ink") {
+      const { zoom } = useStore.getState();
+      const size = bounds({ id: "", points: g.points, seed: 1 });
+      const [x, y] = g.points[0];
+      const tapped =
+        Math.hypot(size.w, size.h) * zoom < 4 && performance.now() - lastInk.current > WRITING_MS
+          ? shapeAt(elements.filter(isBox), x, y, 4 / zoom)
+          : undefined;
       if (g.snapped) add(g.snapped);
-      else add({ id: genId(), points: g.points, stroke: ink, seed: genSeed() }, false);
+      else if (tapped) select([tapped.id]);
+      else {
+        add({ id: genId(), points: g.points, stroke: ink, seed: genSeed() }, false);
+        lastInk.current = performance.now();
+      }
     } else if (g.type === "arrow") {
       if (distance(g.arrow.start, g.arrow.end) > 10) add(g.arrow, false);
     } else if (g.type === "box") {
@@ -433,8 +449,14 @@ export default function Canvas() {
 
   const onDoubleClick = (e: React.MouseEvent) => {
     const { tool, elements, ink, zoom, beginEdit, addAndEdit } = useStore.getState();
-    if (tool !== "select") return;
     const p = toWorld(e);
+    if (tool === "pen") {
+      // both taps selected the box, so this is a request to edit it; otherwise they were ink
+      const box = shapeAt(elements.filter(isBox), p.x, p.y, 4 / zoom);
+      if (box && useStore.getState().selectedIds.includes(box.id)) beginEdit(box.id);
+      return;
+    }
+    if (tool !== "select") return;
     const hit = elementAt(elements, p, 8 / zoom);
     if (hit && (isBox(hit) || isArrow(hit))) beginEdit(hit.id);
     else if (!hit) addAndEdit(newText(p, ink));
