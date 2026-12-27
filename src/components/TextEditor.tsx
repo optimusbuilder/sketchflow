@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import type { Arrow, BoxShape } from "../engine/types";
 import { isBox } from "../engine/types";
 import { ARROW_LABEL_SIZE, arrowLabelPoint } from "../engine/renderer";
-import { HAND_FONT, INK, LINE_HEIGHT, PAPER, fontSizeOf, measureText } from "../engine/text";
+import { HAND_FONT, INK, LINE_HEIGHT, PAPER, fontSizeOf, labelY, measureText } from "../engine/text";
 
 /** Types straight onto the page, exactly where the finished text will sit. */
 export default function TextEditor({ element }: { element: BoxShape | Arrow }) {
@@ -35,7 +35,7 @@ export default function TextEditor({ element }: { element: BoxShape | Arrow }) {
     done.current = false;
   }, []);
 
-  const center = box ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : arrowLabelPoint(element as Arrow, shapes);
+  const center = box ? { x: box.x + box.w / 2, y: labelY(box) } : arrowLabelPoint(element as Arrow, shapes);
   const width = measured.w + size * 2; // room for the caret and the next letter
 
   return (

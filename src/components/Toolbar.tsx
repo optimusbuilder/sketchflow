@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useStore, type Tool } from "../store";
 import { INK, fontSizeOf } from "../engine/text";
+import { keepFocusOnCanvas } from "./focus";
 import type { ShapeKind } from "../engine/types";
 import { isArrow, isBox } from "../engine/types";
 
@@ -48,7 +49,7 @@ export default function Toolbar() {
   const canUndo = useStore((s) => s.history.length > 0);
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="Drawing tools">
+    <div className="toolbar" role="toolbar" aria-label="Drawing tools" onMouseDown={keepFocusOnCanvas}>
       {TOOLS.map((t) => (
         <button key={t.id} className={tool === t.id ? "active" : ""} aria-pressed={tool === t.id} aria-label={t.label} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
           {t.icon}
@@ -83,7 +84,7 @@ export function SelectionBar() {
   const lined = selected.length - arrows.length;
 
   return (
-    <div className="toolbar selection-bar" role="toolbar" aria-label="Selection">
+    <div className="toolbar selection-bar" role="toolbar" aria-label="Selection" onMouseDown={keepFocusOnCanvas}>
       {outlined.length > 0 && KINDS.map((k) => (
         <button key={k.kind} className={outlined.every((b) => b.kind === k.kind) ? "active" : ""} aria-label={k.label} title={k.label} onClick={() => restyleSelected({ kind: k.kind })}>
           {k.icon}

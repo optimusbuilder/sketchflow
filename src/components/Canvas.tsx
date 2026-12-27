@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cursor, genId, genSeed, newBox, newText, useStore, type Direction, type Tool } from "../store";
+import { clearOf, cursor, dropPoint, genId, genSeed, newBox, newCylinder, newText, useStore, type Direction, type Tool } from "../store";
 import { anchorForPoint, arrowRoute, boundaryBetween, bounds, elementAt, hitTest, nearArrowMiddle, shapeAt } from "../engine/geometry";
 import { renderScene, renderSelection } from "../engine/renderer";
 import { snapStroke } from "../engine/snap";
@@ -19,7 +19,7 @@ type Corner = "nw" | "ne" | "sw" | "se";
 type Gesture =
   | { type: "ink"; points: InkPoint[]; snapped: Element | null }
   | { type: "arrow"; arrow: Arrow; startRaw: Pt; lastFree: Pt }
-  | { type: "box"; from: Pt; box: BoxShape | null }
+  | { type: "box"; from: Pt; box: BoxShape | null; make: typeof newBox }
   | { type: "text"; at: Pt }
   | { type: "erase"; last: Pt; recorded: boolean }
   | { type: "pan"; last: Pt }
@@ -30,7 +30,7 @@ type Gesture =
   | { type: "marquee"; from: Pt };
 
 const HOLD_MS = 500;
-const SHAPE_KEYS: Record<string, Tool> = { p: "pen", d: "pen", t: "text", b: "box", a: "arrow", e: "eraser", v: "select" };
+const TOOL_KEYS: Record<string, Tool> = { p: "pen", d: "pen", a: "arrow", e: "eraser", v: "select" };
 const ARROW_KEYS: Record<string, Direction> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 const PASTE_TYPE = "application/x-sketchflow";
 
@@ -54,6 +54,8 @@ export default function Canvas() {
   const gesture = useRef<Gesture | null>(null);
   const hold = useRef<{ at: Pt; timer: ReturnType<typeof setTimeout> | undefined }>({ at: { x: 0, y: 0 }, timer: undefined });
   const space = useRef(false);
+  /** box or text started from the keyboard; a click while it's still blank places it there instead */
+  const dropped = useRef<string | null>(null);
   const touches = useRef(new Map<number, Pt>());
   const pinch = useRef<{ distance: number; center: Pt; pan: Pt; zoom: number } | null>(null);
   const [draft, setDraft] = useState<Element | null>(null);
@@ -146,7 +148,14 @@ export default function Canvas() {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    const wasEditing = useStore.getState().editingId !== null;
+    const { editingId, elements: before } = useStore.getState();
+    const wasEditing = editingId !== null;
+    const blank =
+      editingId !== null && editingId === dropped.current &&
+      document.activeElement instanceof HTMLTextAreaElement && !document.activeElement.value.trim()
+        ? before.find((el) => el.id === editingId)
+        : undefined;
+    dropped.current = null;
     // finish any text being typed before acting on the click
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -172,6 +181,12 @@ export default function Canvas() {
       return;
     }
     if (e.button !== 0) return;
+    if (blank && isBox(blank)) {
+      const s = useStore.getState();
+      if (blank.kind !== "text") s.undo(); // blank text already removed itself
+      s.setTool(blank.kind === "text" ? "text" : "box");
+    }
+    const make = blank && isBox(blank) && blank.kind === "cylinder" ? newCylinder : newBox;
 
     const p = toWorld(e);
     const { tool, elements, zoom, ink, selectedIds, select, toggleSelect } = useStore.getState();
@@ -188,7 +203,7 @@ export default function Canvas() {
     } else if (tool === "text") {
       gesture.current = { type: "text", at: p };
     } else if (tool === "box") {
-      gesture.current = { type: "box", from: p, box: null };
+      gesture.current = { type: "box", from: p, box: null, make };
     } else if (tool === "arrow") {
       gesture.current = {
         type: "arrow", startRaw: p, lastFree: p,
@@ -241,7 +256,7 @@ export default function Canvas() {
 
   const onPointerMove = (e: React.PointerEvent) => {
     const p = toWorld(e);
-    cursor.at = p;
+    cursor.at = { x: e.clientX, y: e.clientY };
 
     if (e.pointerType === "touch" && touches.current.has(e.pointerId)) {
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -291,7 +306,7 @@ export default function Canvas() {
         return;
       case "box": {
         const area = spanning(g.from, p);
-        g.box = Math.max(area.w, area.h) * zoom > 10 ? { ...(g.box ?? newBox(p, ink)), ...area } : null;
+        g.box = Math.max(area.w, area.h) * zoom > 10 ? { ...(g.box ?? g.make(p, ink)), ...area } : null;
         setDraft(g.box);
         return;
       }
@@ -397,7 +412,7 @@ export default function Canvas() {
     } else if (g.type === "arrow") {
       if (distance(g.arrow.start, g.arrow.end) > 10) add(g.arrow, false);
     } else if (g.type === "box") {
-      addAndEdit(g.box ?? newBox(g.from, ink));
+      addAndEdit(g.box ?? g.make(g.from, ink));
     } else if (g.type === "text") {
       const hit = elementAt(elements, g.at);
       if (hit && (isBox(hit) || isArrow(hit))) beginEdit(hit.id);
@@ -466,7 +481,13 @@ export default function Canvas() {
       else if (e.key === "Escape") s.select([]);
       else if ((e.key === "Backspace" || e.key === "Delete") && selected.length) s.remove(s.selectedIds);
       else if (e.key === "!") s.fitView(); // shift+1
-      else if (SHAPE_KEYS[key]) s.setTool(SHAPE_KEYS[key]);
+      else if (key === "b" || key === "c" || key === "t") {
+        // start one right under the cursor, ready to type
+        const at = dropPoint();
+        const made = key === "t" ? newText(at, s.ink) : clearOf((key === "c" ? newCylinder : newBox)(at, s.ink), s.elements);
+        s.addAndEdit(made);
+        dropped.current = made.id;
+      } else if (TOOL_KEYS[key]) s.setTool(TOOL_KEYS[key]);
       else return;
       e.preventDefault();
     };
@@ -491,8 +512,8 @@ export default function Canvas() {
       if (e.clipboardData.types.includes(PASTE_TYPE)) return useStore.getState().pasteClipboard();
       const text = e.clipboardData.getData("text/plain").trim();
       if (!text) return;
-      const { pan, zoom, ink, add, setTool } = useStore.getState();
-      const at = cursor.at ?? { x: (window.innerWidth / 2 - pan.x) / zoom, y: (window.innerHeight / 2 - pan.y) / zoom };
+      const { ink, add, setTool } = useStore.getState();
+      const at = dropPoint();
       setTool("select");
       add(fitToText({ ...newText(at, ink), text: wrap(text, 48) }));
     };

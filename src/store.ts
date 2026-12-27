@@ -76,8 +76,15 @@ interface Store {
   deleteDoc: (id: string) => void;
 }
 
-/** Last cursor position in world coords, or null when it's off the canvas. */
+/** Last cursor position on screen, or null when it's off the canvas. */
 export const cursor: { at: Point | null } = { at: null };
+
+/** Where new things go: under the cursor, or mid-window when it's elsewhere. */
+export function dropPoint(): Point {
+  const { pan, zoom } = useStore.getState();
+  const at = cursor.at ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  return { x: (at.x - pan.x) / zoom, y: (at.y - pan.y) / zoom };
+}
 
 let nextId = 1;
 export const genId = () => `el-${nextId++}`;
@@ -108,6 +115,12 @@ export function newBox(center: Point, ink: string | undefined): BoxShape {
   };
 }
 
+/** A database cylinder: a box tall enough for its label to clear the lid. */
+export function newCylinder(center: Point, ink: string | undefined): BoxShape {
+  const h = 110;
+  return { ...newBox(center, ink), kind: "cylinder", y: center.y - h / 2, h };
+}
+
 /** Empty text whose first line starts at a point. */
 export function newText(at: Point, ink: string | undefined): BoxShape {
   return fitToText({ id: genId(), kind: "text", x: at.x, y: at.y - TEXT_SIZE * 0.6, w: 0, h: 0, seed: genSeed(), stroke: ink, textStyle: { fontSize: TEXT_SIZE } });
@@ -115,6 +128,18 @@ export function newText(at: Point, ink: string | undefined): BoxShape {
 
 const overlaps = (a: BoxShape, b: BoxShape, gap: number) =>
   a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+
+/** Slide a new box right, past anything it would land on. */
+export function clearOf(box: BoxShape, elements: Element[]): BoxShape {
+  const others = elements.filter(isBox);
+  const next = { ...box };
+  for (let i = 0; i <= others.length; i++) {
+    const hit = others.find((o) => overlaps(next, o, 20));
+    if (!hit) break;
+    next.x = hit.x + hit.w + 50;
+  }
+  return next;
+}
 
 const INDEX_KEY = "sketchflow-index";
 const LEGACY_KEY = "sketchflow-doc";
@@ -444,8 +469,7 @@ export const useStore = create<Store>((set, get) => {
     pasteClipboard: () => {
       if (!clipboard.length) return;
       const s = get();
-      const mid = middleOfWindow();
-      const target = cursor.at ?? { x: (mid.x - s.pan.x) / s.zoom, y: (mid.y - s.pan.y) / s.zoom };
+      const target = dropPoint();
       const all = clipboard.map(bounds);
       const cx = (Math.min(...all.map((b) => b.x)) + Math.max(...all.map((b) => b.x + b.w))) / 2;
       const cy = (Math.min(...all.map((b) => b.y)) + Math.max(...all.map((b) => b.y + b.h))) / 2;

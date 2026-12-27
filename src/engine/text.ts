@@ -21,6 +21,11 @@ export function measureText(text: string, style?: TextStyle): { w: number; h: nu
   };
 }
 
+export const cylinderLid = (h: number) => Math.min(h * 0.18, 20);
+
+/** Vertical middle of a label; a cylinder's sits in the body, below the lid. */
+export const labelY = (s: BoxShape) => s.y + s.h / 2 + (s.kind === "cylinder" ? cylinderLid(s.h) : 0);
+
 /** Text hugs its content; shapes only ever grow, from the middle, to hold their label. */
 export function fitToText(shape: BoxShape): BoxShape {
   const { w, h } = measureText(shape.text || " ", shape.textStyle);

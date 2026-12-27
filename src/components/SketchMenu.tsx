@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
+import { keepFocusOnCanvas } from "./focus";
 import { TEMPLATES } from "../engine/templates";
 import { copyPNG, exportPNG, exportSVG } from "../engine/exporter";
 
@@ -37,7 +38,7 @@ export default function SketchMenu() {
   return (
     <div className="menu" ref={ref}>
       <div className="menu-bar">
-        <button aria-label="All sketches" aria-expanded={open} title="All sketches" onClick={() => setOpen(!open)}>☰</button>
+        <button aria-label="All sketches" aria-expanded={open} title="All sketches" onMouseDown={keepFocusOnCanvas} onClick={() => setOpen(!open)}>☰</button>
         <input
           key={`${active.id}:${active.name}`}
           className="sketch-name"
@@ -45,9 +46,9 @@ export default function SketchMenu() {
           defaultValue={active.name}
           onFocus={(e) => e.target.select()}
           onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== active.name) renameDoc(active.id, name); else e.target.value = active.name; }}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
         />
-        <button aria-label="New sketch" title="New sketch" onClick={() => { setOpen(false); createDoc(); }}>+</button>
+        <button aria-label="New sketch" title="New sketch" onMouseDown={keepFocusOnCanvas} onClick={() => { setOpen(false); createDoc(); }}>+</button>
       </div>
       {open && (
         <div className="menu-panel">

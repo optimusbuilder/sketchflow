@@ -1,7 +1,10 @@
 import { useStore } from "../store";
 
 const ROWS: [string, string][] = [
-  ["P T B A E V", "pencil, text, box, arrow, eraser, select"],
+  ["B", "new box at the cursor; just start typing (or click to place it elsewhere)"],
+  ["C", "new database cylinder, the same way"],
+  ["T", "new text at the cursor"],
+  ["P A E V", "pencil, arrow, eraser, select"],
   ["hold still", "at the end of a pencil line: loop → shape, line → arrow"],
   ["⌘ + ←↑↓→", "new box joined to the selected one (add ⇧ to point the arrow back)"],
   ["Tab", "another box like the last one"],

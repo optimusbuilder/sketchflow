@@ -5,9 +5,10 @@ strokes; boxes, arrows and text look hand-drawn.
 
 - **Pencil** (`P`): draw or write. Hold still at the end of a stroke to snap it: a loop
   becomes a shape, a line becomes an arrow attached to whatever it touches
-- **Box** (`B`): click and type. `⌘`+arrow key adds a joined box in that direction
+- **Box** (`B`): appears at the cursor, ready to type. `⌘`+arrow key adds a joined box in that direction
   (`⇧` reverses the arrow), `Tab` adds another like the last one
-- **Text** (`T`), **arrow** (`A`), **eraser** (`E`), **select** (`V`)
+- **Cylinder** (`C`): the same, for databases
+- **Text** (`T`) also starts at the cursor; **arrow** (`A`), **eraser** (`E`), **select** (`V`)
 - `⌘V` drops copied text on the page; `⇧⌥C` copies the drawing as an image
 - Everything is saved in this browser's storage. "Save to file" makes a backup
 

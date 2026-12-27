@@ -4,7 +4,7 @@ import { getStroke } from "perfect-freehand";
 import type { Arrow, BoxShape, Element, Freehand } from "./types";
 import { isArrow, isBox } from "./types";
 import { arrowRoute, bounds } from "./geometry";
-import { HAND_FONT, INK, LINE_HEIGHT, PAPER, fontSizeOf } from "./text";
+import { HAND_FONT, INK, LINE_HEIGHT, PAPER, cylinderLid, fontSizeOf, labelY } from "./text";
 
 const NS = "http://www.w3.org/2000/svg";
 const ACCENT = "#5e81ac";
@@ -139,7 +139,7 @@ function shapeGeometry(s: BoxShape): { tag: "ellipse"; cx: number; cy: number; r
       };
     }
     case "cylinder": {
-      const ry = Math.min(h * 0.18, 20);
+      const ry = cylinderLid(h);
       return {
         tag: "path",
         d: `M${x},${y + ry} A${w / 2},${ry} 0 0 1 ${x + w},${y + ry} L${x + w},${y + h - ry} A${w / 2},${ry} 0 0 1 ${x},${y + h - ry} Z M${x + w},${y + ry} A${w / 2},${ry} 0 0 1 ${x},${y + ry}`,
@@ -245,7 +245,7 @@ function renderBox(rc: RoughSVG, s: BoxShape, withText: boolean): SVGElement {
   }
   if (withText && s.text) {
     const left = s.kind === "text";
-    const text = textNode(s.text, left ? s.x : s.x + s.w / 2, s.y + s.h / 2, fontSizeOf(s.textStyle), left ? "start" : "middle", stroke);
+    const text = textNode(s.text, left ? s.x : s.x + s.w / 2, labelY(s), fontSizeOf(s.textStyle), left ? "start" : "middle", stroke);
     if (s.textStyle?.fontFamily) text.setAttribute("font-family", s.textStyle.fontFamily);
     if (s.textStyle?.bold) text.setAttribute("font-weight", "700");
     if (s.textStyle?.italic) text.setAttribute("font-style", "italic");
