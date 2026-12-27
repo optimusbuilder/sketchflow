@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { clearOf, cursor, dropPoint, genId, genSeed, newBox, newCylinder, newText, useStore, type Direction, type Tool } from "../store";
+import { clearOf, cursor, dropPoint, genId, genSeed, newArray, newBox, newCylinder, newText, useStore, type Direction, type Tool } from "../store";
 import { anchorForPoint, arrowRoute, boundaryBetween, bounds, elementAt, hitTest, nearArrowMiddle, shapeAt } from "../engine/geometry";
 import { renderScene, renderSelection } from "../engine/renderer";
 import { snapStroke } from "../engine/snap";
@@ -187,9 +187,9 @@ export default function Canvas() {
     if (blank && isBox(blank)) {
       const s = useStore.getState();
       if (blank.kind !== "text") s.undo(); // blank text already removed itself
-      s.setTool(blank.kind === "text" ? "text" : "box");
+      s.setTool(blank.kind === "text" || blank.kind === "array" ? blank.kind : "box");
     }
-    const make = blank && isBox(blank) && blank.kind === "cylinder" ? newCylinder : newBox;
+    const make = blank && isBox(blank) && blank.kind === "cylinder" ? newCylinder : useStore.getState().tool === "array" ? newArray : newBox;
 
     const p = toWorld(e);
     const { tool, elements, zoom, ink, selectedIds, select, toggleSelect } = useStore.getState();
@@ -213,7 +213,7 @@ export default function Canvas() {
       eraseAt(gesture.current, p);
     } else if (tool === "text") {
       gesture.current = { type: "text", at: p };
-    } else if (tool === "box") {
+    } else if (tool === "box" || tool === "array") {
       gesture.current = { type: "box", from: p, box: null, make };
     } else if (tool === "arrow") {
       gesture.current = {
@@ -503,10 +503,10 @@ export default function Canvas() {
       else if (e.key === "Escape") s.select([]);
       else if ((e.key === "Backspace" || e.key === "Delete") && selected.length) s.remove(s.selectedIds);
       else if (e.key === "!") s.fitView(); // shift+1
-      else if (key === "b" || key === "c" || key === "t") {
+      else if (key === "b" || key === "c" || key === "r" || key === "t") {
         // start one right under the cursor, ready to type
         const at = dropPoint();
-        const made = key === "t" ? newText(at, s.ink) : clearOf((key === "c" ? newCylinder : newBox)(at, s.ink), s.elements);
+        const made = key === "t" ? newText(at, s.ink) : clearOf((key === "c" ? newCylinder : key === "r" ? newArray : newBox)(at, s.ink), s.elements);
         s.addAndEdit(made);
         dropped.current = made.id;
       } else if (TOOL_KEYS[key]) s.setTool(TOOL_KEYS[key]);

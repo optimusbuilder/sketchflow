@@ -1,4 +1,5 @@
 import type { BoxShape, TextStyle } from "./types";
+import { arrayCells } from "./array";
 
 export const INK = "#2f3338";
 export const PAPER = "#ffffff";
@@ -28,6 +29,13 @@ export const labelY = (s: BoxShape) => s.y + s.h / 2 + (s.kind === "cylinder" ? 
 
 /** Text hugs its content; shapes only ever grow, from the middle, to hold their label. */
 export function fitToText(shape: BoxShape): BoxShape {
+  if (shape.kind === "array") {
+    // equal cells, growing rightward and down from where the array starts
+    const cells = arrayCells(shape.text);
+    const size = fontSizeOf(shape.textStyle);
+    const widest = Math.max(...cells.flat().map((cell) => measureText(cell, shape.textStyle).w));
+    return { ...shape, w: cells[0].length * Math.max(widest + size, size * 2.2), h: cells.length * size * 2.2 };
+  }
   const { w, h } = measureText(shape.text || " ", shape.textStyle);
   if (shape.kind === "text") return { ...shape, w: Math.max(w, 8), h };
   const slack = shape.kind === "diamond" ? 1.9 : shape.kind === "ellipse" ? 1.35 : 1;

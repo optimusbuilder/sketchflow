@@ -8,6 +8,7 @@ strokes; boxes, arrows and text look hand-drawn.
 - **Box** (`B`): appears at the cursor, ready to type. `⌘`+arrow key adds a joined box in that direction
   (`⇧` reverses the arrow), `Tab` adds another like the last one
 - **Cylinder** (`C`): the same, for databases
+- **Array** (`R`): type `3, 7, 1, 9` and the cells draw themselves; `⇧Enter` adds a row
 - **Text** (`T`) also starts at the cursor; **arrow** (`A`), **eraser** (`E`), **select** (`V`)
 - `⌘V` drops copied text on the page; `⇧⌥C` copies the drawing as an image
 - Everything is saved in this browser's storage. "Save to file" makes a backup

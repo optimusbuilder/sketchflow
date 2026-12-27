@@ -1,6 +1,8 @@
 export type ShapeKind =
   /** bare text, no outline */
   | "text"
+  /** a row, column or grid of cells, read from the text */
+  | "array"
   | "rect"
   | "rounded-rect"
   | "ellipse"
@@ -42,6 +44,8 @@ export interface BoxShape {
   fill?: string;
   /** outline and text color, or undefined for the default ink */
   stroke?: string;
+  /** arrays only: leave out the index numbers */
+  hideIndex?: boolean;
   /** label text */
   text?: string;
   /** text styling */

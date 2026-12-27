@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Arrow, BoxShape, Element, ShapeKind } from "./engine/types";
 import { isArrow, isBox } from "./engine/types";
 import { bounds, translate } from "./engine/geometry";
+import { followCell } from "./engine/array";
 import { fitToText } from "./engine/text";
 import { download } from "./engine/exporter";
 
@@ -12,7 +13,7 @@ export interface SketchFile {
   elements: Element[];
 }
 
-export type Tool = "pen" | "text" | "box" | "arrow" | "eraser" | "select";
+export type Tool = "pen" | "text" | "box" | "array" | "arrow" | "eraser" | "select";
 
 export interface DocMeta {
   id: string;
@@ -50,6 +51,7 @@ interface Store {
   setInk: (color: string | undefined) => void;
   restyleSelected: (change: { kind?: ShapeKind; fontSize?: number }) => void;
   updateArrows: (change: (arrow: Arrow) => Arrow) => void;
+  updateArrays: (change: (array: BoxShape) => BoxShape) => void;
   add: (e: Element, select?: boolean) => void;
   addAndEdit: (e: BoxShape) => void;
   addConnected: (fromId: string, dir: Direction, reverse: boolean) => void;
@@ -119,6 +121,12 @@ export function newBox(center: Point, ink: string | undefined): BoxShape {
 export function newCylinder(center: Point, ink: string | undefined): BoxShape {
   const h = 110;
   return { ...newBox(center, ink), kind: "cylinder", y: center.y - h / 2, h };
+}
+
+/** A blank array, starting so that its first cells are centered on a point. */
+export function newArray(center: Point, ink: string | undefined): BoxShape {
+  const a = fitToText({ ...newBox(center, ink), kind: "array" });
+  return { ...a, x: center.x - a.w / 2, y: center.y - a.h / 2 };
 }
 
 /** Empty text whose first line starts at a point. */
@@ -307,9 +315,9 @@ export const useStore = create<Store>((set, get) => {
         get().elements.map((e) => {
           if (!ids.has(e.id) || !isBox(e)) return e;
           const next = { ...e };
-          if (kind && e.kind !== "text") next.kind = kind;
+          if (kind && e.kind !== "text" && e.kind !== "array") next.kind = kind;
           if (fontSize) next.textStyle = { ...e.textStyle, fontSize };
-          return next.text ? fitToText(next) : next;
+          return next.text || next.kind === "array" ? fitToText(next) : next;
         })
       );
     },
@@ -317,6 +325,11 @@ export const useStore = create<Store>((set, get) => {
     updateArrows: (change) => {
       const ids = selection();
       commit(get().elements.map((e) => (ids.has(e.id) && isArrow(e) ? change(e) : e)));
+    },
+
+    updateArrays: (change) => {
+      const ids = selection();
+      commit(get().elements.map((e) => (ids.has(e.id) && isBox(e) && e.kind === "array" ? change(e) : e)));
     },
 
     add: (e, select = true) => commit([...get().elements, e], { selectedIds: select ? [e.id] : [] }),
@@ -424,7 +437,14 @@ export const useStore = create<Store>((set, get) => {
         const others = s.elements.filter((e): e is BoxShape => isBox(e) && e.id !== id);
         for (let i = 0; i < 100 && others.some((o) => overlaps(next, o, 30)); i++) next[axis] += out * 10;
       }
-      const elements = s.elements.map((e) => (e.id === id ? next : e));
+      const elements = s.elements.map((e) => {
+        if (e.id === id) return next;
+        if (next.kind !== "array" || !isArrow(e)) return e;
+        const pinned = { ...e };
+        if (e.startShapeId === id && e.startAnchor) pinned.startAnchor = followCell(e.startAnchor, el, next);
+        if (e.endShapeId === id && e.endAnchor) pinned.endAnchor = followCell(e.endAnchor, el, next);
+        return pinned;
+      });
       // creating and labelling a box is one step to undo, not two
       if (fresh) {
         set({ elements });

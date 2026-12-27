@@ -3,6 +3,7 @@ import { useStore } from "../store";
 const ROWS: [string, string][] = [
   ["B", "new box at the cursor; just start typing (or click to place it elsewhere)"],
   ["C", "new database cylinder, the same way"],
+  ["R", "new array: type 3, 7, 1, 9 (Tab for the next cell, ⇧Enter for another row)"],
   ["T", "new text at the cursor"],
   ["P A E V", "pencil, arrow, eraser, select"],
   ["click a box", "selects it, even with the pencil; double-click edits its label"],

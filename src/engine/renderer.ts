@@ -3,11 +3,13 @@ import type { RoughSVG } from "roughjs/bin/svg";
 import { getStroke } from "perfect-freehand";
 import type { Arrow, BoxShape, Element, Freehand } from "./types";
 import { isArrow, isBox } from "./types";
+import { arrayCells } from "./array";
 import { arrowRoute, bounds } from "./geometry";
 import { HAND_FONT, INK, LINE_HEIGHT, PAPER, cylinderLid, fontSizeOf, labelY } from "./text";
 
 const NS = "http://www.w3.org/2000/svg";
 const ACCENT = "#5e81ac";
+const MUTED = "#747a82";
 const LINE = { roughness: 1, bowing: 1, strokeWidth: 1.9 };
 
 type Attrs = Record<string, string | number>;
@@ -33,7 +35,8 @@ export function renderScene(group: SVGElement, elements: Element[], editingId: s
   const nodes = elements.map((el) => {
     // arrows depend on the shapes they touch, so they are always redrawn
     if (isArrow(el)) return renderArrow(rc, el, shapes, el.id !== editingId);
-    if (el.id === editingId) return renderBox(rc, el as BoxShape, false);
+    // an array fills in live while its values are typed alongside it
+    if (el.id === editingId && (el as BoxShape).kind !== "array") return renderBox(rc, el as BoxShape, false);
     let node = cache.get(el);
     if (!node) cache.set(el, (node = isBox(el) ? renderBox(rc, el, true) : renderInk(el as Freehand)));
     return node;
@@ -233,7 +236,34 @@ function textNode(content: string, x: number, cy: number, size: number, anchor: 
   return text;
 }
 
+function renderArray(rc: RoughSVG, s: BoxShape): SVGElement {
+  const g = make("g", {});
+  const color = s.stroke ?? INK;
+  const options = { ...LINE, seed: s.seed, stroke: color };
+  const cells = arrayCells(s.text);
+  const [rows, columns] = [cells.length, cells[0].length];
+  const w = s.w / columns;
+  const h = s.h / rows;
+  const size = fontSizeOf(s.textStyle);
+  g.appendChild(rc.rectangle(s.x, s.y, s.w, s.h, { ...options, preserveVertices: true }));
+  for (let c = 1; c < columns; c++) g.appendChild(rc.line(s.x + c * w, s.y, s.x + c * w, s.y + s.h, { ...options, seed: s.seed + c }));
+  for (let r = 1; r < rows; r++) g.appendChild(rc.line(s.x, s.y + r * h, s.x + s.w, s.y + r * h, { ...options, seed: s.seed + columns + r }));
+  cells.forEach((row, r) =>
+    row.forEach((cell, c) => {
+      if (cell) g.appendChild(textNode(cell, s.x + (c + 0.5) * w, s.y + (r + 0.5) * h, size, "middle", color));
+    })
+  );
+  if (!s.hideIndex) {
+    const small = size * 0.6;
+    const index = (n: number, x: number, y: number) => g.appendChild(textNode(String(n), x, y, small, "middle", MUTED));
+    if (columns > 1 || rows === 1) for (let c = 0; c < columns; c++) index(c, s.x + (c + 0.5) * w, s.y - small);
+    if (rows > 1) for (let r = 0; r < rows; r++) index(r, s.x - small, s.y + (r + 0.5) * h);
+  }
+  return g;
+}
+
 function renderBox(rc: RoughSVG, s: BoxShape, withText: boolean): SVGElement {
+  if (s.kind === "array") return renderArray(rc, s);
   const g = make("g", {});
   const stroke = s.stroke ?? INK;
   if (s.kind !== "text") {

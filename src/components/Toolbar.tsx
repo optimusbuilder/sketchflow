@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useStore, type Tool } from "../store";
-import { INK, fontSizeOf } from "../engine/text";
+import { turnArray } from "../engine/array";
+import { INK, fitToText, fontSizeOf } from "../engine/text";
 import { keepFocusOnCanvas } from "./focus";
 import type { ShapeKind } from "../engine/types";
 import { isArrow, isBox } from "../engine/types";
@@ -15,6 +16,7 @@ const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
   { id: "pen", label: "Pencil", key: "P", icon: icon(<path d="M4 20l1-5L16 4l4 4L9 19z M13.5 6.5l4 4" />) },
   { id: "text", label: "Text", key: "T", icon: icon(<path d="M5 7V5h14v2 M12 5v14 M9 19h6" />) },
   { id: "box", label: "Box", key: "B", icon: icon(<rect x="3.5" y="6" width="17" height="12" rx="3" />) },
+  { id: "array", label: "Array", key: "R", icon: icon(<path d="M2.5 8h19v8h-19z M8.8 8v8 M15.2 8v8" />) },
   { id: "arrow", label: "Arrow", key: "A", icon: icon(<path d="M5 19L19 5 M10 5h9v9" />) },
   { id: "eraser", label: "Eraser", key: "E", icon: icon(<path d="M8 19l-4-4a1.5 1.5 0 010-2L13 4a1.5 1.5 0 012 0l5 5a1.5 1.5 0 010 2l-8 8z M9 8.5l7 7 M8 19h12" />) },
   { id: "select", label: "Select", key: "V", icon: icon(<path d="M5 4l14 7-6 2-2 6z" />) },
@@ -74,13 +76,14 @@ export function SelectionBar() {
   const elements = useStore((s) => s.elements);
   const selectedIds = useStore((s) => s.selectedIds);
   const editingId = useStore((s) => s.editingId);
-  const { restyleSelected, updateArrows, arrangeSelected, beginEdit, remove } = useStore.getState();
+  const { restyleSelected, updateArrows, updateArrays, arrangeSelected, beginEdit, remove } = useStore.getState();
   const selected = elements.filter((e) => selectedIds.includes(e.id));
   if (!selected.length || editingId) return null;
 
   const boxes = selected.filter(isBox);
   const arrows = selected.filter(isArrow);
-  const outlined = boxes.filter((b) => b.kind !== "text");
+  const outlined = boxes.filter((b) => b.kind !== "text" && b.kind !== "array");
+  const arrays = boxes.filter((b) => b.kind === "array");
   const lined = selected.length - arrows.length;
 
   return (
@@ -95,6 +98,12 @@ export function SelectionBar() {
           {s.label}
         </button>
       ))}
+      {arrays.length > 0 && (
+        <>
+          <button className={arrays.every((a) => !a.hideIndex) ? "active" : ""} title="Show index numbers" onClick={() => { const shown = arrays.every((a) => !a.hideIndex); updateArrays((a) => ({ ...a, hideIndex: shown })); }}>Index</button>
+          <button title="Swap rows and columns" onClick={() => updateArrays((a) => fitToText(turnArray(a)))}>Turn</button>
+        </>
+      )}
       {arrows.length > 0 && (
         <>
           <button
@@ -119,7 +128,7 @@ export function SelectionBar() {
           <button title="Even gaps, top to bottom" onClick={() => arrangeSelected("distribute-y")}>Space ↕</button>
         </>
       )}
-      {selected.length === 1 && (boxes.length === 1 || arrows.length === 1) && <button onClick={() => beginEdit(selected[0].id)}>Label</button>}
+      {selected.length === 1 && (boxes.length === 1 || arrows.length === 1) && <button onClick={() => beginEdit(selected[0].id)}>{arrays.length ? "Values" : "Label"}</button>}
       <button onClick={() => remove(selectedIds)}>Delete</button>
     </div>
   );
